@@ -949,6 +949,373 @@ def cmd_parallax(args: argparse.Namespace) -> None:
     print(f"Rendered 2.5D parallax MP4 ({n_layers} layers, {total_frames} frames @ {fps}fps) -> {out_mp4}")
 
 
+def _render_camera_frame(
+    img: Image.Image,
+    out_w: int,
+    out_h: int,
+    t: float,
+    camera: str,
+    zoom_from: float,
+    zoom_to: float,
+    tilt_from: float,
+    tilt_to: float,
+    shake_amp: float,
+    fi: int,
+) -> Image.Image:
+    """Apply smooth cinematic zoom, pan, Dutch tilt, and optional impact shake."""
+    # Easing curve based on camera style
+    if camera == "crash-zoom":
+        u = 1.0 - (1.0 - t) ** 4
+    elif camera in ("dolly-in", "dolly-out", "dutch-tilt"):
+        u = 0.5 - 0.5 * math.cos(math.pi * t)
+    else:
+        # Smooth S-curve for sweeps
+        u = t * t * (3.0 - 2.0 * t)
+
+    zoom = zoom_from + (zoom_to - zoom_from) * u
+    angle = tilt_from + (tilt_to - tilt_from) * u
+
+    # Base fit-cover scale from source to output canvas
+    sw, sh = img.size
+    cover_scale = max(out_w / sw, out_h / sh)
+
+    # Extra safety zoom if rotated so corners never expose empty background
+    rad = abs(math.radians(angle))
+    rot_safety = math.cos(rad) + math.sin(rad) * max(out_w / out_h, out_h / out_w)
+    eff_zoom = max(zoom, rot_safety + 0.02)
+
+    # Directional pan offsets expressed as fraction of available overflow
+    pan_x_frac = 0.0
+    pan_y_frac = 0.0
+    if camera == "pan-up":
+        pan_y_frac = 0.45 - 0.90 * u
+    elif camera == "pan-down":
+        pan_y_frac = -0.45 + 0.90 * u
+    elif camera == "pan-left":
+        pan_x_frac = 0.45 - 0.90 * u
+    elif camera == "pan-right":
+        pan_x_frac = -0.45 + 0.90 * u
+    elif camera == "orbit-sway":
+        pan_x_frac = 0.30 * math.sin(2.0 * math.pi * t)
+        pan_y_frac = 0.15 * math.cos(2.0 * math.pi * t)
+
+    total_scale = cover_scale * eff_zoom
+    # Max safe center shift in source pixels
+    vis_w_src = out_w / total_scale
+    vis_h_src = out_h / total_scale
+    max_dx_src = max(0.0, (sw - vis_w_src) * 0.48)
+    max_dy_src = max(0.0, (sh - vis_h_src) * 0.48)
+
+    cx = sw * 0.5 + pan_x_frac * max_dx_src
+    cy = sh * 0.5 + pan_y_frac * max_dy_src
+
+    if shake_amp > 0:
+        decay = max(0.25, 1.0 - t * 0.75)
+        sx = math.sin(fi * 2.7 + 0.4) * shake_amp * decay
+        sy = math.cos(fi * 3.3 + 1.1) * shake_amp * decay
+        cx += sx / total_scale
+        cy += sy / total_scale
+
+    # Affine transform mapping output (x, y) -> source (u, v)
+    cos_a = math.cos(math.radians(-angle)) / total_scale
+    sin_a = math.sin(math.radians(-angle)) / total_scale
+    ox, oy = out_w * 0.5, out_h * 0.5
+    a = cos_a
+    b = -sin_a
+    c = cx - a * ox - b * oy
+    d = sin_a
+    e = cos_a
+    f = cy - d * ox - e * oy
+
+    return img.transform(
+        (out_w, out_h),
+        Image.Transform.AFFINE,
+        (a, b, c, d, e, f),
+        resample=Image.Resampling.BICUBIC,
+    )
+
+
+def _apply_cinema_fx(
+    frame: Image.Image,
+    fx_list: Sequence[str],
+    t: float,
+    fi: int,
+    shot_idx: int,
+) -> Image.Image:
+    """Apply deterministic procedural VFX overlays (speedlines, rain, embers, 90s grain, etc.)."""
+    if not fx_list:
+        return frame
+
+    w, h = frame.size
+    out = frame.convert("RGBA")
+
+    # Chromatic aberration split (impact / sci-fi glitch)
+    if "chromatic" in fx_list and np is not None:
+        arr = np.array(out)
+        shift = max(2, int(round(4.5 * (0.4 + 0.6 * math.sin(t * math.pi)))))
+        r = np.roll(arr[:, :, 0], shift, axis=1)
+        b = np.roll(arr[:, :, 2], -shift, axis=1)
+        arr[:, :, 0] = r
+        arr[:, :, 2] = b
+        out = Image.fromarray(arr, mode="RGBA")
+
+    # Diagonal neon rain streaks
+    if "rain" in fx_list:
+        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        rng = np.random.default_rng(1000 + shot_idx * 37) if np is not None else None
+        count = 55
+        for i in range(count):
+            seed_x = float(rng.random()) if rng is not None else ((i * 73) % 100) / 100.0
+            seed_y = float(rng.random()) if rng is not None else ((i * 41) % 100) / 100.0
+            speed = 1.6 + (i % 4) * 0.45
+            x = int(((seed_x * w) - fi * 3.5 * speed) % (w + 60)) - 30
+            y = int(((seed_y * h) + fi * 28.0 * speed) % (h + 120)) - 60
+            length = 26 + (i % 3) * 14
+            alpha = 65 + (i % 3) * 35
+            draw.line([(x, y), (x - 6, y + length)], fill=(180, 235, 255, alpha), width=1 + (i % 2))
+        out = Image.alpha_composite(out, overlay)
+
+    # Drifting glowing embers / plasma sparks
+    if "embers" in fx_list:
+        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        for i in range(38):
+            bx = ((i * 97 + shot_idx * 53) % w)
+            by = ((i * 131 + shot_idx * 29) % h)
+            x = int((bx + math.sin(fi * 0.14 + i) * 18) % w)
+            y = int((by - fi * (3.5 + (i % 4) * 1.4)) % h)
+            r = 2 + (i % 3)
+            col = (110, 245, 255, 190) if (i % 3 == 0) else (255, 195, 105, 195)
+            glow = (col[0], col[1], col[2], 60)
+            draw.ellipse([x - r * 2, y - r * 2, x + r * 2, y + r * 2], fill=glow)
+            draw.ellipse([x - r, y - r, x + r, y + r], fill=col)
+        out = Image.alpha_composite(out, overlay)
+
+    # Classic 90s cartoon 4-point sparkles
+    if "stars" in fx_list:
+        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        for i in range(14):
+            sx = int(((i * 113 + 47) % (w - 60)) + 30)
+            sy = int(((i * 197 + 83) % (h - 80)) + 40)
+            pulse = 0.5 + 0.5 * math.sin(fi * 0.45 + i * 1.3)
+            if pulse < 0.25:
+                continue
+            rad = int(6 + pulse * 14)
+            a = int(120 + pulse * 135)
+            col = (255, 252, 210, a)
+            draw.line([(sx - rad, sy), (sx + rad, sy)], fill=col, width=2)
+            draw.line([(sx, sy - rad), (sx, sy + rad)], fill=col, width=2)
+            draw.ellipse([sx - 3, sy - 3, sx + 3, sy + 3], fill=(255, 255, 255, a))
+        out = Image.alpha_composite(out, overlay)
+
+    # Radial anime sakuga speedlines along frame perimeter
+    if "speedlines" in fx_list:
+        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay)
+        cx, cy = w * 0.5, h * 0.46
+        step = fi // 2  # change on twos like authentic anime
+        n_lines = 44
+        outer_r = math.hypot(w, h) * 0.65
+        for i in range(n_lines):
+            ang = (2.0 * math.pi * i / n_lines) + ((step * 0.19 + i * 0.07) % 0.12)
+            inner_r = min(w, h) * (0.34 + ((i * 17 + step * 11) % 19) * 0.014)
+            x0 = cx + math.cos(ang) * inner_r
+            y0 = cy + math.sin(ang) * inner_r
+            x1 = cx + math.cos(ang) * outer_r
+            y1 = cy + math.sin(ang) * outer_r
+            w_line = 2 + ((i + step) % 3)
+            alpha = 115 + ((i * 23 + step * 7) % 105)
+            draw.line([(x0, y0), (x1, y1)], fill=(255, 255, 255, alpha), width=w_line)
+        out = Image.alpha_composite(out, overlay)
+
+    # 90s cel-animation film grain + warm gate-weave + soft scan texture
+    if "grain90s" in fx_list and np is not None:
+        arr = np.array(out.convert("RGB"), dtype=np.float32)
+        rng = np.random.default_rng(7000 + fi)
+        noise = rng.normal(0.0, 7.5, size=(h, w, 1)).astype(np.float32)
+        arr = arr + noise
+        # Slight warm 90s celluloid tint
+        arr[:, :, 0] *= 1.03
+        arr[:, :, 2] *= 0.96
+        # Subtle VHS/cel horizontal line sheen every 4px
+        arr[::4, :, :] *= 0.97
+        out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
+
+    # Subtle cinematic vignette
+    if "vignette" in fx_list and np is not None:
+        arr = np.array(out.convert("RGB"), dtype=np.float32)
+        yy, xx = np.indices((h, w), dtype=np.float32)
+        nx = (xx - w * 0.5) / (w * 0.5)
+        ny = (yy - h * 0.5) / (h * 0.5)
+        r2 = np.clip(nx * nx + ny * ny, 0.0, 2.0)
+        mask = np.clip(1.0 - 0.30 * np.maximum(0.0, r2 - 0.55), 0.58, 1.0)
+        arr *= mask[:, :, None]
+        out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
+
+    # Entry impact flash
+    if "flash" in fx_list and t < 0.22 and np is not None:
+        strength = (1.0 - t / 0.22) ** 2 * 0.78
+        arr = np.array(out.convert("RGB"), dtype=np.float32)
+        arr = arr * (1.0 - strength) + 255.0 * strength
+        out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").convert("RGBA")
+
+    return out.convert("RGB")
+
+
+def _blend_whip_transition(prev_img: Image.Image, next_img: Image.Image, direction: str, u: float) -> Image.Image:
+    """Fast directional whip-pan slide with simulated motion blur."""
+    w, h = prev_img.size
+    canvas = Image.new("RGB", (w, h))
+    # Ease fast through the middle
+    e = u * u * (3.0 - 2.0 * u)
+    if direction == "whip-left":
+        shift = int(round(e * w))
+        canvas.paste(prev_img, (-shift, 0))
+        canvas.paste(next_img, (w - shift, 0))
+    elif direction == "whip-right":
+        shift = int(round(e * w))
+        canvas.paste(prev_img, (shift, 0))
+        canvas.paste(next_img, (shift - w, 0))
+    else:  # whip-up
+        shift = int(round(e * h))
+        canvas.paste(prev_img, (0, -shift))
+        canvas.paste(next_img, (0, h - shift))
+
+    # Fast horizontal/vertical box-streak blur approximation using numpy
+    if np is not None:
+        arr = np.array(canvas, dtype=np.float32)
+        acc = arr.copy()
+        axis = 0 if direction == "whip-up" else 1
+        for k in (-14, -7, 7, 14):
+            acc += np.roll(arr, k, axis=axis)
+        canvas = Image.fromarray(np.clip(acc / 5.0, 0, 255).astype(np.uint8), mode="RGB")
+    return canvas
+
+
+def cmd_cinema(args: argparse.Namespace) -> None:
+    """Render a multi-shot portrait/landscape short film with camera moves and VFX from a storyboard JSON."""
+    sb_path = Path(args.storyboard).expanduser().resolve()
+    sb = json.loads(sb_path.read_text(encoding="utf-8"))
+    base_dir = sb_path.parent
+
+    out_w = args.width or int(sb.get("width", 540))
+    out_h = args.height or int(sb.get("height", 960))
+    out_w += out_w % 2
+    out_h += out_h % 2
+    fps = args.fps or int(sb.get("fps", 24))
+    shots = sb.get("shots", [])
+    if not shots:
+        print("ERROR: Storyboard JSON must contain a non-empty `shots` list.", file=sys.stderr)
+        sys.exit(1)
+
+    out_mp4 = Path(args.output).expanduser().resolve()
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+
+    # Render each shot into an in-memory frame sequence, then stitch transitions
+    rendered_shots: List[Tuple[List[Image.Image], str]] = []
+    global_fi = 0
+    for s_idx, shot in enumerate(shots):
+        img_path = Path(shot["image"])
+        if not img_path.is_absolute():
+            img_path = (base_dir / img_path).resolve()
+        im = Image.open(img_path).convert("RGB")
+
+        dur = float(shot.get("duration", 1.2))
+        n_frames = max(2, int(round(dur * fps)))
+        camera = shot.get("camera", "dolly-in")
+        zoom_from = float(shot.get("zoom_from", 1.06 if camera != "dolly-out" else 1.24))
+        zoom_to = float(shot.get("zoom_to", 1.22 if camera != "dolly-out" else 1.06))
+        tilt_from = float(shot.get("tilt_from", 0.0))
+        tilt_to = float(shot.get("tilt_to", 0.0))
+        fx = list(shot.get("fx", []))
+        shake_amp = float(shot.get("shake", 8.0 if "shake" in fx else 0.0))
+        transition = shot.get("transition", "cut")
+
+        frames: List[Image.Image] = []
+        for fi in range(n_frames):
+            t = fi / max(1, n_frames - 1)
+            cam_im = _render_camera_frame(
+                im, out_w, out_h, t, camera, zoom_from, zoom_to, tilt_from, tilt_to, shake_amp, global_fi
+            )
+            fx_im = _apply_cinema_fx(cam_im, fx, t, global_fi, s_idx)
+            frames.append(fx_im)
+            global_fi += 1
+
+        rendered_shots.append((frames, transition))
+
+    # Assemble final frames with transitions
+    final_frames: List[Image.Image] = []
+    for idx, (frames, transition) in enumerate(rendered_shots):
+        if idx == 0:
+            final_frames.extend(frames)
+            continue
+
+        prev_trans = rendered_shots[idx - 1][1]
+        if prev_trans in ("whip-left", "whip-right", "whip-up") and len(final_frames) >= 4 and len(frames) >= 4:
+            overlap = 4
+            tail = final_frames[-overlap:]
+            final_frames = final_frames[:-overlap]
+            head = frames[:overlap]
+            for k in range(overlap):
+                u = (k + 1) / (overlap + 1)
+                final_frames.append(_blend_whip_transition(tail[k], head[k], prev_trans, u))
+            final_frames.extend(frames[overlap:])
+        elif prev_trans == "crossfade" and len(final_frames) >= 6 and len(frames) >= 6:
+            overlap = 6
+            tail = final_frames[-overlap:]
+            final_frames = final_frames[:-overlap]
+            head = frames[:overlap]
+            for k in range(overlap):
+                alpha = (k + 1) / (overlap + 1)
+                final_frames.append(Image.blend(tail[k], head[k], alpha))
+            final_frames.extend(frames[overlap:])
+        elif prev_trans == "flash" and len(final_frames) >= 2 and len(frames) >= 2:
+            white = Image.new("RGB", (out_w, out_h), (255, 255, 255))
+            final_frames[-1] = Image.blend(final_frames[-1], white, 0.72)
+            frames[0] = Image.blend(frames[0], white, 0.78)
+            frames[1] = Image.blend(frames[1], white, 0.35)
+            final_frames.extend(frames)
+        else:
+            final_frames.extend(frames)
+
+    with tempfile.TemporaryDirectory(prefix="nb3_cinema_") as tmp:
+        tmp_dir = Path(tmp)
+        for i, fr in enumerate(final_frames, 1):
+            fr.save(tmp_dir / f"c_{i:05d}.png", "PNG")
+
+        cmd = [
+            "ffmpeg", "-y",
+            "-framerate", str(fps),
+            "-i", str(tmp_dir / "c_%05d.png"),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+            str(out_mp4),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print("FFmpeg error:\n" + res.stderr, file=sys.stderr)
+            sys.exit(res.returncode)
+
+        if args.gif:
+            gif_path = Path(args.gif).expanduser().resolve()
+            gif_path.parent.mkdir(parents=True, exist_ok=True)
+            gif_fps = min(args.gif_fps, fps)
+            gif_w = min(args.gif_width, out_w)
+            gif_cmd = [
+                "ffmpeg", "-y", "-i", str(out_mp4),
+                "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=192:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
+                str(gif_path),
+            ]
+            gres = subprocess.run(gif_cmd, capture_output=True, text=True)
+            if gres.returncode != 0:
+                print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
+                sys.exit(gres.returncode)
+            print(f"Saved cinema GIF -> {gif_path}")
+
+    print(f"Rendered cinema short ({len(shots)} shots, {len(final_frames)} frames @ {fps}fps) -> {out_mp4}")
+
+
 def cmd_scaffold_hyperframes(args: argparse.Namespace) -> None:
     proj = Path(args.project_dir).resolve()
     hf = Path(args.hf_dir).resolve()
@@ -1300,6 +1667,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_px.add_argument("--gif", default="")
     p_px.add_argument("--gif-width", type=int, default=560)
     p_px.set_defaults(func=cmd_parallax)
+
+    p_cn = sub.add_parser("cinema", help="Render a multi-shot portrait/landscape short film with camera moves & VFX")
+    p_cn.add_argument("storyboard", help="Path to storyboard JSON defining shots, camera moves, transitions, and VFX")
+    p_cn.add_argument("-o", "--output", required=True)
+    p_cn.add_argument("--fps", type=int, default=0)
+    p_cn.add_argument("--width", type=int, default=0)
+    p_cn.add_argument("--height", type=int, default=0)
+    p_cn.add_argument("--gif", default="")
+    p_cn.add_argument("--gif-width", type=int, default=300)
+    p_cn.add_argument("--gif-fps", type=int, default=14)
+    p_cn.set_defaults(func=cmd_cinema)
 
     p_hf = sub.add_parser("scaffold-hyperframes", help="Create a ready-to-render HyperFrames composition")
     p_hf.add_argument("project_dir")

@@ -1,0 +1,49 @@
+{
+  "title": "NEON BLADE (9:16 Portrait Short Template)",
+  "width": 540,
+  "height": 960,
+  "fps": 24,
+  "shots": [
+    {
+      "image": "frames/shot_01_wide.jpg",
+      "duration": 1.35,
+      "camera": "pan-up",
+      "zoom_from": 1.12,
+      "zoom_to": 1.24,
+      "fx": ["rain", "vignette"],
+      "transition": "whip-left"
+    },
+    {
+      "image": "frames/shot_02_ecu.jpg",
+      "duration": 1.0,
+      "camera": "crash-zoom",
+      "zoom_from": 1.05,
+      "zoom_to": 1.28,
+      "tilt_from": -2.5,
+      "tilt_to": 2.0,
+      "fx": ["speedlines", "chromatic", "vignette"],
+      "transition": "flash"
+    },
+    {
+      "image": "frames/shot_03_action.jpg",
+      "duration": 1.05,
+      "camera": "crash-zoom",
+      "zoom_from": 1.04,
+      "zoom_to": 1.32,
+      "tilt_from": 2.5,
+      "tilt_to": -2.5,
+      "fx": ["flash", "speedlines", "shake", "chromatic"],
+      "shake": 11.0,
+      "transition": "flash"
+    },
+    {
+      "image": "frames/shot_04_climax.jpg",
+      "duration": 1.5,
+      "camera": "dolly-out",
+      "zoom_from": 1.26,
+      "zoom_to": 1.06,
+      "fx": ["flash", "embers", "rain", "vignette"],
+      "transition": "cut"
+    }
+  ]
+}

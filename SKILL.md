@@ -17,9 +17,10 @@ Turn **Nano Banana 3** (`gemini-nano-banana-3`) into a deterministic, flicker-co
 
 | Mode | When to choose | Image calls | Render engine |
 |---|---|---|---|
-| **1. Layer-Split 2.5D** (`layers`) | Cinematic hero scenes, parallax camera drift, depth-occluded titles, zero-flicker 30–60 fps motion | 2–5 calls (hero + clean plate + isolated cutouts) | HyperFrames (`scaffold-hyperframes --mode layers`) |
-| **2. Stop-Motion / Masked Keyframes** (`stopmotion`) | Material swaps with live mirror reflections, moving-light relighting sweeps, surface-bending typography, intentional 4–12 fps stop-motion | 6–16 sequential edits anchored to Frame 1 (or 1 multi-panel grid for 4–9 beat swaps) | FFmpeg (`stitch --crossfade` / `--hold` / `--interpolate`) or HyperFrames |
+| **1. Layer-Split 2.5D** (`layers`) | Cinematic hero scenes, parallax camera drift, depth-occluded titles, zero-flicker 24–60 fps motion | 2–5 calls (hero + clean plate + isolated cutouts) | Offline `parallax` or HyperFrames (`scaffold-hyperframes --mode layers`) |
+| **2. Stop-Motion / Masked Keyframes** (`stopmotion`) | Material swaps with live mirror reflections, moving-light relighting sweeps, surface-bending typography, intentional 4–12 fps stop-motion | 1–16 calls (beat grid or anchor-locked edits) | FFmpeg (`stitch --crossfade` / `--hold` / `--interpolate`) or HyperFrames |
 | **3. Single-Call Sprite Sheet** (`spritesheet`) | Character cycles (walk, hop, idle, attack), animated mascots, icons, stickers, 360° turntables | **1 call** for 4–16 frames (+ optional single-frame fix) | `slice-sheet` → FFmpeg (`stitch`) and/or HyperFrames |
+| **4. Multi-Shot Cinema Short** (`cinema`) | **9:16 portrait short films** (YouTube Shorts / Reels / TikTok) in anime, 90s cartoon, or VFX styles with dynamic camera moves, whip-pans, speedlines, rain, embers & film grain | 3–6 dedicated storyboard shots (parallel!) | `nb3_video.py cinema <storyboard.json>` → MP4 + GIF |
 
 Read `references/modes.md` for copy-ready prompt templates and alignment recipes.
 
@@ -95,6 +96,10 @@ python3 <SKILL_DIR>/scripts/nb3_video.py stitch <project_dir>/frames \
 python3 <SKILL_DIR>/scripts/nb3_video.py parallax <project_dir>/layers \
   -o <project_dir>/out/parallax.mp4 --duration 4 --fps 24 --drift 68 --seamless-loop \
   --gif <project_dir>/out/parallax.gif
+
+# Multi-shot 9:16 portrait cinema short with camera rigs, transitions & procedural VFX
+python3 <SKILL_DIR>/scripts/nb3_video.py cinema <project_dir>/storyboard.json \
+  -o <project_dir>/out/short.mp4 --gif <project_dir>/out/short.gif --gif-width 280
 ```
 
 **Editable 2.5D / Timeline Project via HyperFrames:**

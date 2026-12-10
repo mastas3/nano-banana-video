@@ -68,3 +68,24 @@ with generous green margin around the subject in each cell so limbs never cross 
 - `--align bottom-center`: Grounded walks, hops, and bounces (locks feet to a shared baseline).
 - `--align center`: Spinning objects, flying/floating icons, turntables.
 - `--align none`: Full-frame stop-motion grids or sheets that encode exact screen coordinates.
+
+---
+
+## Mode 4 — Multi-Shot Portrait Short Films (`cinema`)
+
+Best for vertical **9:16 Shorts / Reels / TikToks** (anime sakuga trailers, 1990s cel-animated cartoons, or photorealistic VFX cinema) built from 3–6 high-impact storyboard shots.
+
+### Directing Rules
+1. **Vary camera angle on every cut:** Alternate `Extreme Low-Angle Wide` → `Dutch-Tilt Extreme Close-Up` → `Foreshortened Action Lunge` → `Backlit Climax Silhouette` so every edit hits like cinema.
+2. **Lock character & wardrobe tokens across prompts:** Repeat identical character silhouette, hair, outfit color, and lighting palette in every shot prompt (and specify `9:16 vertical portrait, NO text, NO subtitles, NO borders`).
+3. **Match camera rig + VFX to genre:**
+   - **Anime Sakuga:** `pan-up` + `crash-zoom` + `dutch-tilt`, VFX `["rain", "speedlines", "chromatic", "shake", "flash", "embers"]`, transitions `"whip-left"` & `"flash"`.
+   - **90s Cel Cartoon:** `dolly-in` + `crash-zoom` + `pan-up` + `dolly-out`, VFX `["grain90s", "stars", "speedlines", "shake", "flash"]`, transition `"whip-up"`.
+   - **IMAX VFX Cinema:** `dolly-in` with slow Dutch tilt (`-4° → +4°`) + `pan-up` + `dolly-out`, VFX `["embers", "chromatic", "vignette", "flash"]`.
+
+### Available `cinema` Storyboard Options
+- **Cameras:** `dolly-in`, `dolly-out`, `crash-zoom`, `pan-up`, `pan-down`, `pan-left`, `pan-right`, `dutch-tilt`, `orbit-sway`
+- **VFX (`fx`):** `speedlines`, `rain`, `embers`, `stars`, `grain90s`, `chromatic`, `shake`, `flash`, `vignette`
+- **Transitions:** `cut`, `flash`, `whip-left`, `whip-right`, `whip-up`, `crossfade`
+
+See `examples/storyboard-template.json` for a ready-to-edit 4-shot 9:16 JSON template.

@@ -12,27 +12,51 @@
 
 <br />
 
+### 🎬 Portrait Short Films (9:16 · Anime · 90s Cartoon · IMAX VFX)
+
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="examples/clockwork-frog.gif" alt="Clockwork Frog Sprite Sheet Loop" width="260" /><br />
+      <img src="examples/anime-sakuga-short.gif" alt="NEON BLADE — 9:16 Anime Sakuga Short" width="230" /><br />
+      <strong>Anime Sakuga · <em>"NEON BLADE"</em></strong><br />
+      <sub>Low-angle wide → Dutch-tilt ECU → lunge → lightning climax · whip-pans, rain, speedlines, chromatic split</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="examples/cartoon-90s-short.gif" alt="ASTRO CAT '94 — 9:16 90s Cel Cartoon Short" width="230" /><br />
+      <strong>90s Cel Cartoon · <em>"ASTRO CAT '94"</em></strong><br />
+      <sub>Hand-inked 1994 cel art · helmet monster reflection, crash-zoom shake, rocket whip-up, 90s grain & sparkles</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="examples/vfx-portal-short.gif" alt="THE RIFT — 9:16 IMAX VFX Cinema Short" width="230" /><br />
+      <strong>IMAX VFX Cinema · <em>"THE RIFT"</em></strong><br />
+      <sub>Vertigo top-down rotation → zero-gravity book vortex → backlit nebula portal · embers & anamorphic glow</sub>
+    </td>
+  </tr>
+</table>
+
+### ✨ Asset Loops, Material Swaps & 2.5D Parallax
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="examples/clockwork-frog.gif" alt="Clockwork Frog Sprite Sheet Loop" width="240" /><br />
       <strong>Mode 3 · Single-Call Sprite Loop</strong><br />
       <sub>1 image call → 4 despilled, baseline-locked RGBA frames</sub>
     </td>
     <td align="center" width="33%">
-      <img src="examples/fox-mirror-materials.gif" alt="Crowned Fox Mirror Material Swap" width="260" /><br />
+      <img src="examples/fox-mirror-materials.gif" alt="Crowned Fox Mirror Material Swap" width="240" /><br />
       <strong>Mode 2 · Physics-Locked Material Swap</strong><br />
       <sub>Porcelain → Chrome → Amber → Plush w/ live reflections</sub>
     </td>
     <td align="center" width="33%">
-      <img src="examples/monolith-parallax.gif" alt="Monolith Traveler 2.5D Parallax" width="280" /><br />
+      <img src="examples/monolith-parallax.gif" alt="Monolith Traveler 2.5D Parallax" width="265" /><br />
       <strong>Mode 1 · Layer-Split 2.5D Parallax</strong><br />
       <sub>Clean infilled plate + keyed foreground → silky 24–60fps</sub>
     </td>
   </tr>
 </table>
 
-*Every demo above was generated end-to-end with `nano-banana-video` — zero manual Photoshop, zero After Effects, zero external video APIs.*
+*All 6 animated demos above were generated end-to-end with `nano-banana-video` — zero Photoshop, zero After Effects, zero external video APIs.*
 
 </div>
 
@@ -42,7 +66,7 @@
 
 Nano Banana 3 is an image model, not a video diffuser. If you naively ask an agent to generate **every frame of a 5-second 24 fps clip**, you burn **120 image calls** (~$4–$14), wait minutes, and end up with ugly frame-to-frame "boiling" flicker.
 
-**`nano-banana-video`** replaces brute force with **three NB3-native animation pipelines** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
+**`nano-banana-video`** replaces brute force with **four NB3-native animation pipelines** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
 
 | Approach | Image Calls | Motion Quality | Best For |
 |---|---:|---|---|
@@ -50,6 +74,7 @@ Nano Banana 3 is an image model, not a video diffuser. If you naively ask an age
 | ✅ **Mode 1 · Layer-Split 2.5D** | **2–5** | Silky 24–60 fps, **zero flicker** | Hero reels, Shorts hooks, depth-occluded titles, living posters |
 | ✅ **Mode 2 · Stop-Motion / Masked Edits** | **1–16** | Intentional 2–12 fps or crossfaded | Material swaps w/ live reflections, relighting sweeps, curved surface text |
 | ✅ **Mode 3 · Single-Call Sprite Sheet** | **1** (4–16 frames) | Crisp looping cycles | Game sprites, mascots, Telegram/web stickers, 360° turntables |
+| ✅ **Mode 4 · Portrait Cinema Short (`cinema`)** | **3–6** (parallel!) | Dramatic 20–30 fps camera rigs + VFX | 9:16 anime trailers, 90s cel cartoons, sci-fi VFX Shorts/Reels/TikToks |
 
 ---
 
@@ -175,6 +200,22 @@ python3 scripts/nb3_video.py scaffold-hyperframes . hf --mode layers --fps 30 --
 
 ---
 
+### Mode 4 — Multi-Shot 9:16 Portrait Short Films (`cinema`)
+
+Generate 3–4 dramatic vertical shots in parallel (varying camera angles: low-angle wide → Dutch-tilt extreme close-up → foreshortened lunge → backlit climax), then direct camera moves, transitions, and procedural VFX in a lightweight JSON storyboard ([`examples/storyboard-template.json`](examples/storyboard-template.json)):
+
+```bash
+python3 scripts/nb3_video.py cinema examples/storyboard-template.json \
+  -o out/neon_blade_9x16.mp4 --gif out/neon_blade_9x16.gif --gif-width 280 --gif-fps 13
+```
+
+**Built-in `cinema` camera & VFX toolkit (100% offline, deterministic):**
+- **Cameras:** `dolly-in`, `dolly-out`, `crash-zoom`, `pan-up`, `pan-down`, `pan-left`, `pan-right`, `dutch-tilt`, `orbit-sway`
+- **Procedural VFX:** `speedlines` (on-twos radial manga lines), `rain`, `embers`, `stars` (90s 4-point sparkles), `grain90s` (warm cel film grain + scan sheen), `chromatic` (RGB impact split), `shake`, `flash`, `vignette`
+- **Transitions:** `whip-left`, `whip-right`, `whip-up` (motion-blurred whip pans), `flash`, `crossfade`, `cut`
+
+---
+
 ## Architecture
 
 ```mermaid
@@ -252,6 +293,7 @@ scripts/nb3_video.py <command>
   contact-sheet         Render numbered checkerboard QA strips before final export
   stitch                Compile frames to H.264 MP4 + palette GIF (loops, pingpong, hold, crossfade, minterpolate)
   parallax              Render silky offline 2.5D multi-plane camera parallax MP4 + seamless GIF
+  cinema                Direct multi-shot 9:16 / 16:9 short films with camera rigs, whip-pans & procedural VFX
   scaffold-hyperframes  Generate a lint-clean HyperFrames project (index.html + templated scene.html)
 ```
 

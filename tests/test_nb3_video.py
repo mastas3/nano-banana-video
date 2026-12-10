@@ -143,6 +143,56 @@ class TestNB3VideoCLI(unittest.TestCase):
             self.assertTrue(mp4.exists() and mp4.stat().st_size > 1000)
             self.assertTrue(gif.exists() and gif.stat().st_size > 500)
 
+    def test_cinema_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            s1 = tmp_dir / "s1.jpg"
+            s2 = tmp_dir / "s2.jpg"
+            Image.new("RGB", (180, 320), (20, 30, 80)).save(s1, "JPEG")
+            Image.new("RGB", (180, 320), (140, 40, 30)).save(s2, "JPEG")
+
+            sb = tmp_dir / "storyboard.json"
+            sb.write_text(
+                json.dumps(
+                    {
+                        "title": "Test Short",
+                        "width": 180,
+                        "height": 320,
+                        "fps": 12,
+                        "shots": [
+                            {
+                                "image": "s1.jpg",
+                                "duration": 0.6,
+                                "camera": "crash-zoom",
+                                "tilt_from": -2.0,
+                                "tilt_to": 2.0,
+                                "fx": ["rain", "speedlines", "shake"],
+                                "transition": "whip-left",
+                            },
+                            {
+                                "image": "s2.jpg",
+                                "duration": 0.6,
+                                "camera": "dolly-out",
+                                "fx": ["flash", "embers", "grain90s", "stars", "chromatic", "vignette"],
+                                "transition": "cut",
+                            },
+                        ],
+                    }
+                )
+            )
+
+            mp4 = tmp_dir / "short.mp4"
+            gif = tmp_dir / "short.gif"
+            run_cli(
+                "cinema", str(sb),
+                "-o", str(mp4),
+                "--gif", str(gif),
+                "--gif-width", "160",
+                "--gif-fps", "10",
+            )
+            self.assertTrue(mp4.exists() and mp4.stat().st_size > 1000)
+            self.assertTrue(gif.exists() and gif.stat().st_size > 500)
+
 
 if __name__ == "__main__":
     unittest.main()

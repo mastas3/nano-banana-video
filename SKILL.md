@@ -1,0 +1,109 @@
+---
+name: nano-banana-video
+description: Create animated videos, loops, stop-motion shorts, sprite-sheet animations, and 2.5D parallax scenes with Nano Banana 3 (`gemini-nano-banana-3`). Works natively in Antigravity (`agy`) via the built-in `image-generator` subagent (zero API key required), and supports Claude Code, Codex, and Cursor via an optional cost-gated `GEMINI_API_KEY` fallback. Use whenever the user asks to animate Nano Banana images, generate frame-by-frame videos or GIFs, slice and animate sprite sheets, split a flat scene into 2.5D parallax layers, or create material-swap, relighting, or surface-text stop-motion reels.
+license: MIT
+metadata:
+  author: mastas3
+  version: 1.0.0
+---
+
+# Nano Banana Video
+
+Turn **Nano Banana 3** (`gemini-nano-banana-3`) into a deterministic, flicker-controlled video and animation studio. Pairs native image generation with `scripts/nb3_video.py`, **FFmpeg**, and **HyperFrames**.
+
+> **Core rule:** Never brute-force 120–150 raw frames at 24–30 fps through an image model. Route every video brief to the smartest of the three NB3-native pipelines below so motion is fast, cheap, consistent, and visually clean.
+
+## Mode Selection (Choose First)
+
+| Mode | When to choose | Image calls | Render engine |
+|---|---|---|---|
+| **1. Layer-Split 2.5D** (`layers`) | Cinematic hero scenes, parallax camera drift, depth-occluded titles, zero-flicker 30–60 fps motion | 2–5 calls (hero + clean plate + isolated cutouts) | HyperFrames (`scaffold-hyperframes --mode layers`) |
+| **2. Stop-Motion / Masked Keyframes** (`stopmotion`) | Material swaps with live mirror reflections, moving-light relighting sweeps, surface-bending typography, intentional 4–12 fps stop-motion | 6–16 sequential edits anchored to Frame 1 (or 1 multi-panel grid for 4–9 beat swaps) | FFmpeg (`stitch --crossfade` / `--hold` / `--interpolate`) or HyperFrames |
+| **3. Single-Call Sprite Sheet** (`spritesheet`) | Character cycles (walk, hop, idle, attack), animated mascots, icons, stickers, 360° turntables | **1 call** for 4–16 frames (+ optional single-frame fix) | `slice-sheet` → FFmpeg (`stitch`) and/or HyperFrames |
+
+Read `references/modes.md` for copy-ready prompt templates and alignment recipes.
+
+## Image Generation Engine
+
+1. **Inside Antigravity (`agy`) — Native Default (Zero API Key):**
+   - Generate and edit all images with `invoke_subagent(TypeName="image-generator", ...)`, which already runs `gemini-nano-banana-3`.
+   - `image-generator` outputs `.jpg` files without an alpha channel. Whenever a layer or sprite needs transparency (Modes 1 and 3), prompt for a **flat, uniform, unshaded chroma-key backdrop** (`#00FF00` green, or `#FF00FF` magenta when the subject contains green) and run `nb3_video.py chroma-key` or `slice-sheet`.
+   - For Mode 2 anchor edits, inspect Frame 1 first, then pass its exact file path to `send_message` on the same subagent (or a fresh `image-generator` call) specifying strict camera/geometry preservation.
+   - If `gemini-nano-banana-3` returns a transient `HTTP 503` capacity error, log `--status failed` in `manifest.json` and retry only the missing frame(s) later.
+
+2. **Outside `agy` (Claude Code / Codex / Cursor) — Direct API Fallback:**
+   - Use `scripts/nb3_video.py generate` and `scripts/nb3_video.py edit` with `GEMINI_API_KEY` (supports `--transparent` native RGBA, binary `--mask` PNGs, and a mandatory cost gate requiring `--yes`).
+   - Read `references/direct-api-fallback.md` for NB3 pricing and strict `HTTP 400` parameter exclusions (`seed`, `temperature`, `topP`, `topK`).
+
+## Standard Workflow
+
+Resolve `<SKILL_DIR>` to the directory containing this `SKILL.md` (typically `$HOME/.agents/skills/nano-banana-video`).
+
+### Step 1 — Preflight & Initialize Workspace
+
+```bash
+python3 <SKILL_DIR>/scripts/nb3_video.py doctor
+python3 <SKILL_DIR>/scripts/nb3_video.py init <project_dir> \
+  --mode spritesheet --fps 8 --width 1080 --height 1080 --title "My Animation"
+```
+
+### Step 2 — Generate & Register Assets
+
+- Register every saved image so progress is resumable:
+  ```bash
+  python3 <SKILL_DIR>/scripts/nb3_video.py register <project_dir> \
+    --kind spritesheet --id cycle_2x2 --src <generated_image_path> --prompt "..."
+  python3 <SKILL_DIR>/scripts/nb3_video.py status <project_dir>
+  ```
+- **Mode 1 (`layers`):** Place clean background plate at `layers/00_bg.png`; key isolated foreground elements with `chroma-key` into `layers/01_mid.png`, `layers/02_fg.png`.
+- **Mode 2 (`stopmotion`):** Place sequenced frames at `frames/frame_001.png .. frame_NNN.png` (or slice a multi-panel material-swap grid with `slice-sheet --chroma-key none --align none`).
+- **Mode 3 (`spritesheet`):** Key, despill, slice, and baseline-align in one command:
+  ```bash
+  python3 <SKILL_DIR>/scripts/nb3_video.py slice-sheet \
+    <raw_sheet.jpg> <project_dir>/frames \
+    --cols 2 --rows 2 --chroma-key auto --align bottom-center --pad 32
+  ```
+
+### Step 3 — Mandatory Visual QA
+
+Generate a numbered checkerboard contact sheet and inspect it before exporting:
+
+```bash
+python3 <SKILL_DIR>/scripts/nb3_video.py contact-sheet \
+  <project_dir>/frames -o <project_dir>/qa/contact.png --cols 4 --label
+```
+
+Fix issues before final render:
+- **Edge halo:** tune `--tolerance 72 --softness 32 --despill 0.92` (or `--erode 1`).
+- **Jitter between frames:** switch `--align bottom-center` (grounded walks/hops) vs `--align center` (spins/floating icons) vs `--align none` (full-frame stop-motion).
+- **One flawed frame:** edit only that frame and overwrite `frame_NNN.png`.
+
+### Step 4 — Render Video (FFmpeg or HyperFrames)
+
+**Offline MP4 + GIF via FFmpeg:**
+```bash
+# Looped sprite animation
+python3 <SKILL_DIR>/scripts/nb3_video.py stitch <project_dir>/frames \
+  -o <project_dir>/out/animation.mp4 --fps 8 --out-fps 24 --loops 4 \
+  --width 1080 --height 1080 --bg "#0f172a" --gif <project_dir>/out/animation.gif
+
+# Smooth crossfaded stop-motion / material-swap / relighting sweep
+python3 <SKILL_DIR>/scripts/nb3_video.py stitch <project_dir>/frames \
+  -o <project_dir>/out/stopmotion.mp4 --fps 2 --crossfade 0.25 --out-fps 30
+
+# Offline 2.5D multi-plane parallax loop from stacked layers/
+python3 <SKILL_DIR>/scripts/nb3_video.py parallax <project_dir>/layers \
+  -o <project_dir>/out/parallax.mp4 --duration 4 --fps 24 --drift 68 --seamless-loop \
+  --gif <project_dir>/out/parallax.gif
+```
+
+**Editable 2.5D / Timeline Project via HyperFrames:**
+Read `references/hyperframes-bridge.md` for customization, or scaffold directly:
+```bash
+python3 <SKILL_DIR>/scripts/nb3_video.py scaffold-hyperframes \
+  <project_dir> <project_dir>/hf --mode layers --fps 30 --duration 5
+```
+
+### Step 5 — Verify Final Export
+
+Extract a quick verification strip from the output MP4 (`ffmpeg -i out.mp4 -vf "fps=4,scale=270:-1,tile=4x1" -frames:v 1 -update 1 qa/mp4_verify.png`) and inspect it visually before delivering.

@@ -1,0 +1,291 @@
+<div align="center">
+
+# 🍌🎬 nano-banana-video
+
+**Turn Google's Nano Banana 3 (`gemini-nano-banana-3`) into a deterministic AI animation & video studio — natively inside Antigravity (`agy`) with zero API keys, or via Gemini API in Claude Code, Codex, and Cursor.**
+
+[![Agent Skill](https://img.shields.io/badge/Agent_Skill-skills.sh-black?style=flat-square)](https://skills.sh)
+[![Model](https://img.shields.io/badge/Model-gemini--nano--banana--3-4285F4?style=flat-square&logo=google)](https://blog.google/innovation-and-ai/models-and-research/gemini-models/nano-banana-3/)
+[![Antigravity Native](https://img.shields.io/badge/Antigravity_(agy)-Zero_API_Key-10b981?style=flat-square)](#quick-install)
+[![Works With](https://img.shields.io/badge/Also_Supports-Claude_Code_%7C_Codex_%7C_Cursor-6366f1?style=flat-square)](#using-outside-antigravity-optional-api-mode)
+[![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
+
+<br />
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="examples/clockwork-frog.gif" alt="Clockwork Frog Sprite Sheet Loop" width="260" /><br />
+      <strong>Mode 3 · Single-Call Sprite Loop</strong><br />
+      <sub>1 image call → 4 despilled, baseline-locked RGBA frames</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="examples/fox-mirror-materials.gif" alt="Crowned Fox Mirror Material Swap" width="260" /><br />
+      <strong>Mode 2 · Physics-Locked Material Swap</strong><br />
+      <sub>Porcelain → Chrome → Amber → Plush w/ live reflections</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="examples/monolith-parallax.gif" alt="Monolith Traveler 2.5D Parallax" width="280" /><br />
+      <strong>Mode 1 · Layer-Split 2.5D Parallax</strong><br />
+      <sub>Clean infilled plate + keyed foreground → silky 24–60fps</sub>
+    </td>
+  </tr>
+</table>
+
+*Every demo above was generated end-to-end with `nano-banana-video` — zero manual Photoshop, zero After Effects, zero external video APIs.*
+
+</div>
+
+---
+
+## Why This Skill Exists
+
+Nano Banana 3 is an image model, not a video diffuser. If you naively ask an agent to generate **every frame of a 5-second 24 fps clip**, you burn **120 image calls** (~$4–$14), wait minutes, and end up with ugly frame-to-frame "boiling" flicker.
+
+**`nano-banana-video`** replaces brute force with **three NB3-native animation pipelines** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
+
+| Approach | Image Calls | Motion Quality | Best For |
+|---|---:|---|---|
+| ❌ Brute-force 24 fps frames | 120–150 | Flickery, slow, expensive | — |
+| ✅ **Mode 1 · Layer-Split 2.5D** | **2–5** | Silky 24–60 fps, **zero flicker** | Hero reels, Shorts hooks, depth-occluded titles, living posters |
+| ✅ **Mode 2 · Stop-Motion / Masked Edits** | **1–16** | Intentional 2–12 fps or crossfaded | Material swaps w/ live reflections, relighting sweeps, curved surface text |
+| ✅ **Mode 3 · Single-Call Sprite Sheet** | **1** (4–16 frames) | Crisp looping cycles | Game sprites, mascots, Telegram/web stickers, 360° turntables |
+
+---
+
+## Quick Install
+
+Install in one command with the open [Agent Skills CLI](https://github.com/vercel-labs/skills):
+
+```bash
+npx skills add mastas3/nano-banana-video
+```
+
+Or clone directly into your global skills folder:
+
+```bash
+git clone https://github.com/mastas3/nano-banana-video.git ~/.agents/skills/nano-banana-video
+pip install -r ~/.agents/skills/nano-banana-video/requirements.txt
+```
+
+Verify your local toolchain (`Pillow`, `numpy`, `ffmpeg`/`ffprobe`):
+
+```bash
+python3 ~/.agents/skills/nano-banana-video/scripts/nb3_video.py doctor
+```
+
+> **Antigravity (`agy`) users:** Zero configuration needed. `nano-banana-video` automatically routes all generation and editing through `agy`'s built-in `image-generator` subagent (powered natively by `gemini-nano-banana-3`) — **no `GEMINI_API_KEY` required**.
+
+---
+
+## Real End-to-End Examples
+
+### Mode 3 — Single-Call Sprite Sheet → Keyed, Despilled, Aligned Loop
+
+One Nano Banana 3 call generates a `2×2` (or `3×3` / `4×4`) pose grid on a uniform chroma backdrop. `nb3_video.py slice-sheet` strips the backdrop (including **enclosed interior holes** like wind-up key loops and gaps between limbs), suppresses green edge spill, tight-crops JPEG specks, and aligns every frame to a shared ground baseline.
+
+<table>
+  <tr>
+    <td align="center" width="32%">
+      <img src="examples/clockwork-frog-sheet.jpg" alt="Raw 2x2 Sprite Sheet" width="240" /><br />
+      <sub><b>1. Raw NB3 Output</b> (1 call, 1024×1024)</sub>
+    </td>
+    <td align="center" width="38%">
+      <img src="examples/clockwork-frog-qa.png" alt="Checkerboard Visual QA" width="320" /><br />
+      <sub><b>2. Auto-Keyed + Baseline QA</b> (open key loops, zero halo)</sub>
+    </td>
+    <td align="center" width="30%">
+      <img src="examples/clockwork-frog.gif" alt="Final Animated Frog GIF" width="220" /><br />
+      <sub><b>3. Final MP4 + GIF</b> (FFmpeg / HyperFrames)</sub>
+    </td>
+  </tr>
+</table>
+
+```bash
+# Slice, flood-fill + interior-hole chroma key, despill, and lock feet to baseline
+python3 scripts/nb3_video.py slice-sheet examples/clockwork-frog-sheet.jpg frames/ \
+  --cols 2 --rows 2 --chroma-key auto --tolerance 72 --despill 0.92 --align bottom-center --pad 32
+
+# Visual QA on checkerboard before rendering
+python3 scripts/nb3_video.py contact-sheet frames/ -o qa/contact.png --cols 4 --label
+
+# Export 1080p MP4 + palette-optimized GIF
+python3 scripts/nb3_video.py stitch frames/ -o out/frog.mp4 \
+  --fps 6 --out-fps 24 --loops 5 --width 1080 --height 1080 --bg "#0f172a" --gif out/frog.gif
+```
+
+---
+
+### Mode 2 — Material Swaps & Physically Consistent Edits
+
+Nano Banana 3 preserves locked camera geometry while dynamically updating **reflections, caustics, and room lighting**. Generate a locked-camera 2×2 / 3×3 beat grid (or sequential anchor-locked edits) and blend them with smooth FFmpeg crossfades.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="examples/fox-mirror-sheet.jpg" alt="Raw 2x2 Material Swap Grid" width="320" /><br />
+      <sub><b>1. Single Locked-Camera Grid</b> (mirror + reflection update per material)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="examples/fox-mirror-materials.gif" alt="Animated Fox Mirror Morph" width="320" /><br />
+      <sub><b>2. Crossfaded Loop</b> (<code>--fps 1.1 --crossfade 0.25</code>)</sub>
+    </td>
+  </tr>
+</table>
+
+```bash
+python3 scripts/nb3_video.py slice-sheet examples/fox-mirror-sheet.jpg frames/ \
+  --cols 2 --rows 2 --chroma-key none --align none
+
+python3 scripts/nb3_video.py stitch frames/ -o out/fox_mirror.mp4 \
+  --fps 1.1 --crossfade 0.25 --out-fps 24 --loops 2 --gif out/fox_mirror.gif
+```
+
+---
+
+### Mode 1 — Layer-Split 2.5D Parallax (Offline or HyperFrames)
+
+Generate one cinematic hero scene, split it into an **infilled background plate** (`00_bg`) + **isolated chroma-key foreground** (`01_fg`), and render silky multi-plane camera truck parallax offline with `nb3_video.py parallax` — or scaffold a full editable **HyperFrames** project to slide depth-occluded typography *between* the layers.
+
+<table>
+  <tr>
+    <td align="center" width="52%">
+      <img src="examples/monolith-layers-qa.png" alt="Monolith Separated Layers QA" width="420" /><br />
+      <sub><b>1. Separated Layers QA</b> (seamlessly infilled valley + keyed foreground cutout)</sub>
+    </td>
+    <td align="center" width="48%">
+      <img src="examples/monolith-parallax.gif" alt="2.5D Parallax Animation" width="380" /><br />
+      <sub><b>2. Seamless 2.5D Camera Loop</b> (zero flicker, zero border leaks)</sub>
+    </td>
+  </tr>
+</table>
+
+```bash
+# Key the isolated foreground cliff + traveler
+python3 scripts/nb3_video.py chroma-key raw/fg_chromakey.jpg layers/01_fg.png \
+  --color auto --tolerance 70 --softness 32 --despill 0.92
+
+# Option A: Instant offline 2.5D parallax MP4 + seamless loop GIF
+python3 scripts/nb3_video.py parallax layers/ -o out/monolith.mp4 \
+  --duration 3.5 --fps 24 --drift 68 --zoom 0.06 --seamless-loop --gif out/monolith.gif
+
+# Option B: Editable HyperFrames composition (add titles behind foreground, audio, timelines)
+python3 scripts/nb3_video.py scaffold-hyperframes . hf --mode layers --fps 30 --duration 5
+```
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["User Prompt / Brief"] --> R{"Mode Router<br/>(SKILL.md)"}
+    R -->|"Mode 1: 2.5D Scene"| M1["Hero → Clean Plate + Cutouts"]
+    R -->|"Mode 2: Stop-Motion"| M2["Anchor-Locked Keyframes / Beat Grid"]
+    R -->|"Mode 3: Sprite Loop"| M3["Single-Call NxM Sprite Sheet"]
+
+    M1 & M2 & M3 --> G["Image Backend<br/>• agy native image-generator (default)<br/>• Direct NB3 API fallback (cost-gated)"]
+    G --> MAN["Resumable manifest.json<br/>(503 retry only missing frames)"]
+    MAN --> PROC["nb3_video.py<br/>chroma-key · despill · slice · align"]
+    PROC --> QA["Checkerboard Visual QA<br/>(contact-sheet)"]
+    QA --> EXP1["FFmpeg Export<br/>stitch / parallax → MP4 + GIF"]
+    QA --> EXP2["HyperFrames Export<br/>scaffold-hyperframes → Studio / 60fps"]
+```
+
+---
+
+## What You Can Build (Ready-to-Try Prompts)
+
+Once installed, just ask your agent naturally:
+
+| Use Case | Mode | Try Asking Your Agent |
+|---|---|---|
+| **Game sprite cycles** | Sprite Sheet | *"Use nano-banana-video to make an 8-frame pixel-art samurai run cycle and export transparent PNGs + a looping GIF."* |
+| **Animated mascots & stickers** | Sprite Sheet | *"Create a cute bouncing coffee-cup mascot sticker loop (2×2 sprite sheet) with a transparent background."* |
+| **Viral material-swap reels** | Stop-Motion | *"Make a 4-material showcase of a ceramic sneaker in front of a mirror morphing through porcelain, liquid chrome, glass, and plush."* |
+| **Real-time relighting sweeps** | Stop-Motion | *"Generate 6 frames of a warm floor lamp sliding left-to-right across a moody studio desk so the shadows sweep smoothly."* |
+| **Surface-bending typography** | Stop-Motion | *"Animate the embossed word on a chilled wet aluminum can typing out letter-by-letter from S → SO → SOA → SODA."* |
+| **YouTube Shorts / Reels hooks** | Layer-Split 2.5D | *"Create a 16:9 cyberpunk rooftop scene, split it into layers, and scaffold a HyperFrames shot with bold title text rising behind the character."* |
+| **Living tarot / album / book art** | Layer-Split 2.5D | *"Turn this illustration into a seamless 4-second 2.5D parallax loop for Spotify Canvas."* |
+| **360° product turntables** | Sprite Sheet | *"Generate a 3×3 turntable sprite sheet of a minimalist brass watch rotating 360° and stitch it into a smooth MP4 loop."* |
+
+---
+
+## Using Outside Antigravity (Optional API Mode)
+
+In **Claude Code**, **Codex**, **Cursor**, or standalone scripts, `nb3_video.py` includes cost-gated `generate` and `edit` commands targeting `gemini-nano-banana-3` directly:
+
+```bash
+pip install google-genai
+export GEMINI_API_KEY="your-key-from-google-ai-studio"
+
+# Preview cost first (exits with [COST GATE] until you pass --yes)
+python3 scripts/nb3_video.py generate \
+  --prompt "Clean 2x2 sprite sheet of a brass clockwork frog hopping, no borders, no text." \
+  --size 1K --transparent -o raw/sheet.png --yes
+
+# Anchor-locked edit (supports optional binary PNG --mask)
+python3 scripts/nb3_video.py edit \
+  --base raw/frame_001.png --mask raw/mask.png \
+  --prompt "Change only the frog's material to iridescent chrome and update its mirror reflection." \
+  --size 1K -o raw/frame_002.png --yes
+```
+
+**Built-in Nano Banana 3 safeguards:**
+- **Cost gate + sidecar logs:** Prints estimated USD cost (`~$0.034` 1K · `~$0.050` 2K · `~$0.113` 4K) and writes a `.meta.json` audit file beside every output.
+- **NB3 `HTTP 400` protection:** Automatically excludes legacy text-generation flags (`seed`, `temperature`, `topP`, `topK`, `logprobs`) that `gemini-nano-banana-3` rejects.
+- **Native RGBA support:** `--transparent` requests native alpha PNGs directly from NB3, skipping chroma-keying.
+
+---
+
+## CLI Command Reference
+
+```text
+scripts/nb3_video.py <command>
+
+  doctor                Verify Python, Pillow, numpy, ffmpeg, HyperFrames, and optional API SDK
+  init                  Create a resumable project workspace + manifest.json
+  register / status     Track generated images & recover cleanly from transient 503s
+  generate / edit       Optional cost-gated direct gemini-nano-banana-3 API calls
+  chroma-key            Flood-fill + interior-hole chroma keyer with green/blue/magenta despill
+  slice-sheet           Key, slice NxM grids, filter JPEG noise, and baseline/center-align frames
+  contact-sheet         Render numbered checkerboard QA strips before final export
+  stitch                Compile frames to H.264 MP4 + palette GIF (loops, pingpong, hold, crossfade, minterpolate)
+  parallax              Render silky offline 2.5D multi-plane camera parallax MP4 + seamless GIF
+  scaffold-hyperframes  Generate a lint-clean HyperFrames project (index.html + templated scene.html)
+```
+
+---
+
+## Repository Structure
+
+```text
+nano-banana-video/
+├── SKILL.md                    # Agent Skills entry point (progressive disclosure)
+├── README.md                   # Documentation & visual gallery
+├── LICENSE                     # MIT
+├── requirements.txt            # pillow, numpy (+ optional google-genai)
+├── scripts/
+│   └── nb3_video.py            # Self-contained deterministic video/image CLI
+├── references/
+│   ├── modes.md                # Prompt templates & alignment recipes (Modes 1–3)
+│   ├── hyperframes-bridge.md   # HyperFrames composition & Studio editing guide
+│   └── direct-api-fallback.md  # Optional GEMINI_API_KEY & NB3 parameter guide
+├── tests/
+│   └── test_nb3_video.py       # Offline deterministic unittest suite
+└── examples/                   # Real end-to-end visual assets & rendered GIFs
+```
+
+---
+
+## Security & Permissions Notice
+
+- **100% local processing by default:** `doctor`, `init`, `register`, `status`, `chroma-key`, `slice-sheet`, `contact-sheet`, `stitch`, `parallax`, and `scaffold-hyperframes` run completely offline using local `Pillow`, `numpy`, and `ffmpeg`.
+- **No telemetry, no hidden network calls:** Network requests occur **only** if you explicitly invoke `generate` or `edit` with `--yes` and `GEMINI_API_KEY` set (or when `agy` runs its native `image-generator` subagent).
+- **Run tests locally:** `python3 -m unittest discover -s tests -v`
+
+---
+
+## License
+
+MIT © 2026 [Stas Maksin](https://github.com/mastas3)

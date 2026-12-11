@@ -1,0 +1,8 @@
+{
+  "segments": [
+    {"start": 0.1, "end": 1.8, "speaker": "Kairo", "text": "The rain hides their signal."},
+    {"start": 1.9, "end": 3.4, "speaker": "Kairo", "text": "Not for long."},
+    {"start": 3.5, "end": 5.3, "speaker": "Kairo", "text": "One strike breaks the grid."},
+    {"start": 5.4, "end": 7.6, "speaker": "Narrator", "text": "NEON BLADE — Episode One."}
+  ]
+}

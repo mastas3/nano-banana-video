@@ -97,10 +97,17 @@ python3 <SKILL_DIR>/scripts/nb3_video.py parallax <project_dir>/layers \
   -o <project_dir>/out/parallax.mp4 --duration 4 --fps 24 --drift 68 --seamless-loop \
   --gif <project_dir>/out/parallax.gif
 
-# Multi-shot 9:16 portrait cinema short with camera rigs, transitions & procedural VFX
+# Multi-shot 9:16 portrait cinema short with camera rigs, transitions, exact frame/duration scaling & captions
 python3 <SKILL_DIR>/scripts/nb3_video.py cinema <project_dir>/storyboard.json \
-  -o <project_dir>/out/short.mp4 --gif <project_dir>/out/short.gif --gif-width 280
+  -o <project_dir>/out/short.mp4 --total-duration 15 --captions <project_dir>/captions.json --caption-style hormozi \
+  --gif <project_dir>/out/short.gif --gif-width 280
+
+# Standalone animated subtitle burn-in onto any MP4 (preserves audio)
+python3 <SKILL_DIR>/scripts/nb3_video.py caption <in.mp4> <captions.json> -o <out.mp4> --style karaoke
 ```
+
+**Frame-count & duration controls:** pass `--start-index N` on `slice-sheet` (append multi-sheet animations into 16/24/36+ frames), `--target-frames N` or `--duration S` on `stitch`, `--frames N` on `parallax`, and `--total-duration S` or `--target-frames N` on `cinema`.
+**Caption styles:** `hormozi` · `anime` · `cartoon90s` · `minimal` · `karaoke` (all safe-zone aware for Shorts/Reels/TikTok).
 
 **Editable 2.5D / Timeline Project via HyperFrames:**
 Read `references/hyperframes-bridge.md` for customization, or scaffold directly:

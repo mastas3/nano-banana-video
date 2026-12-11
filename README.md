@@ -206,13 +206,45 @@ Generate 3–4 dramatic vertical shots in parallel (varying camera angles: low-a
 
 ```bash
 python3 scripts/nb3_video.py cinema examples/storyboard-template.json \
-  -o out/neon_blade_9x16.mp4 --gif out/neon_blade_9x16.gif --gif-width 280 --gif-fps 13
+  -o out/neon_blade_9x16.mp4 \
+  --total-duration 15 \
+  --captions examples/captions-template.json --caption-style hormozi \
+  --gif out/neon_blade_9x16.gif --gif-width 280 --gif-fps 13
 ```
 
-**Built-in `cinema` camera & VFX toolkit (100% offline, deterministic):**
+**Built-in `cinema` camera, frame-control & VFX toolkit (100% offline, deterministic):**
+- **Exact Length / Frame Controls:** `--total-duration S` (e.g. `15`, `30`, `60`) or `--target-frames N` on `cinema` & `stitch`; `--frames N` on `parallax`; `--start-index N` on `slice-sheet` to combine multiple sheets into 16 / 24 / 36+ frame animations.
 - **Cameras:** `dolly-in`, `dolly-out`, `crash-zoom`, `pan-up`, `pan-down`, `pan-left`, `pan-right`, `dutch-tilt`, `orbit-sway`
 - **Procedural VFX:** `speedlines` (on-twos radial manga lines), `rain`, `embers`, `stars` (90s 4-point sparkles), `grain90s` (warm cel film grain + scan sheen), `chromatic` (RGB impact split), `shake`, `flash`, `vignette`
 - **Transitions:** `whip-left`, `whip-right`, `whip-up` (motion-blurred whip pans), `flash`, `crossfade`, `cut`
+
+---
+
+### 💬 Built-In Animated Subtitles (5 Styles · Safe-Zone Aware)
+
+Burn word-synced animated captions directly inside `cinema --captions` or onto any existing MP4 with `nb3_video.py caption` (preserving its audio track):
+
+<img src="examples/caption-styles-gallery.png" alt="5 Animated Subtitle Styles: hormozi, anime, cartoon90s, minimal, karaoke" width="880" />
+
+<table>
+  <tr>
+    <td align="center" width="38%">
+      <img src="examples/neon-blade-captioned.gif" alt="Extended 8s Captioned 9:16 Short" width="230" /><br />
+      <sub><b>Extended <code>--total-duration 7.8</code> + <code>--caption-style hormozi</code></b></sub>
+    </td>
+    <td width="62%">
+      <ul>
+        <li><code>hormozi</code> — Bold Impact uppercase word-pop with yellow active highlight &amp; thick stroke</li>
+        <li><code>anime</code> — Glowing speaker badge + lower-third cinema pill</li>
+        <li><code>cartoon90s</code> — Chunky orange comic banner with thick ink border &amp; drop shadow</li>
+        <li><code>minimal</code> — Sleek documentary translucent dark pill</li>
+        <li><code>karaoke</code> — Glowing cyan active-word highlight sweep</li>
+      </ul>
+      <pre><code>python3 scripts/nb3_video.py caption in.mp4 examples/captions-template.json \
+  -o out_captioned.mp4 --style hormozi</code></pre>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -291,9 +323,10 @@ scripts/nb3_video.py <command>
   chroma-key            Flood-fill + interior-hole chroma keyer with green/blue/magenta despill
   slice-sheet           Key, slice NxM grids, filter JPEG noise, and baseline/center-align frames
   contact-sheet         Render numbered checkerboard QA strips before final export
-  stitch                Compile frames to H.264 MP4 + palette GIF (loops, pingpong, hold, crossfade, minterpolate)
-  parallax              Render silky offline 2.5D multi-plane camera parallax MP4 + seamless GIF
-  cinema                Direct multi-shot 9:16 / 16:9 short films with camera rigs, whip-pans & procedural VFX
+  stitch                Compile frames to H.264 MP4 + palette GIF (--duration / --target-frames / --crossfade / --pingpong)
+  parallax              Render silky offline 2.5D multi-plane camera parallax MP4 + seamless GIF (--frames / --duration)
+  cinema                Direct multi-shot 9:16 / 16:9 short films with camera rigs, VFX, --total-duration & captions
+  caption               Burn 5 styles of word-synced animated subtitles onto any MP4 (preserving audio)
   scaffold-hyperframes  Generate a lint-clean HyperFrames project (index.html + templated scene.html)
 ```
 
@@ -320,15 +353,16 @@ nano-banana-video/
 
 ---
 
-## Companion Skills (Complete AI Short-Film Studio)
+## Companion Skills (Complete 4-Skill AI Short-Film Studio)
 
-Combine `nano-banana-video` with its two companion skills for a full **character → shots → camera/VFX → synced sound** workflow:
+Combine `nano-banana-video` with its companion skills for a full **character → script/narration → shots/VFX/captions → synced sound** workflow:
 
 | Skill | What It Adds | Install |
 |---|---|---|
-| [`mastas3/nano-banana-character-bible`](https://github.com/mastas3/nano-banana-character-bible) | 4-angle turnarounds, expression sheets, exact hex palettes & identity-locked prompts | `npx skills add mastas3/nano-banana-character-bible` |
-| **`mastas3/nano-banana-video`** *(this repo)* | 9:16 portrait short films (`cinema`), sprite loops, material swaps & 2.5D parallax | `npx skills add mastas3/nano-banana-video` |
+| [`mastas3/nano-banana-character-bible`](https://github.com/mastas3/nano-banana-character-bible) | 4-angle turnarounds, expression sheets, exact hex palettes across 5 styles | `npx skills add mastas3/nano-banana-character-bible` |
+| **`mastas3/nano-banana-video`** *(this repo)* | 9:16 portrait short films (`cinema`), 5 subtitle styles, sprite loops, material swaps & 2.5D parallax | `npx skills add mastas3/nano-banana-video` |
 | [`mastas3/short-film-sfx`](https://github.com/mastas3/short-film-sfx) | Auto-cued procedural Foley, stereo whip-pans, impact hits & auto-ducked music beds | `npx skills add mastas3/short-film-sfx` |
+| [`mastas3/short-film-director`](https://github.com/mastas3/short-film-director) | General-purpose 15s–60s director with ElevenLabs / Gemini TTS / offline narration & 3-bus audio master | `npx skills add mastas3/short-film-director` |
 
 ---
 

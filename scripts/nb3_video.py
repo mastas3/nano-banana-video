@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
 
 try:
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFont
 except ImportError:
     print("ERROR: Pillow is required. Install with: pip install pillow", file=sys.stderr)
     sys.exit(1)
@@ -619,16 +619,17 @@ def cmd_slice_sheet(args: argparse.Namespace) -> None:
         y1 = int(round((r + 1) * ch))
         cells.append(im.crop((x0, y0, x1, y1)))
 
+    start_idx = max(1, int(getattr(args, "start_index", 1)))
     if args.align == "none":
         target_w, target_h = int(round(cw)), int(round(ch))
         if args.canvas:
             target_w, target_h = map(int, args.canvas.lower().split("x"))
-        for idx, cell in enumerate(cells, 1):
+        for idx, cell in enumerate(cells, start_idx):
             if cell.size != (target_w, target_h):
                 cell = cell.resize((target_w, target_h), Image.Resampling.LANCZOS)
             out_path = out_dir / f"frame_{idx:03d}.png"
             cell.save(out_path, "PNG")
-        print(f"Sliced {len(cells)} raw grid frames ({target_w}x{target_h}) -> {out_dir}")
+        print(f"Sliced {len(cells)} raw grid frames ({target_w}x{target_h}, start={start_idx}) -> {out_dir}")
         return
 
     cropped: List[Tuple[Image.Image, Tuple[int, int, int, int]]] = []
@@ -662,7 +663,7 @@ def cmd_slice_sheet(args: argparse.Namespace) -> None:
     if max_w > avail_w or max_h > avail_h:
         scale = min(avail_w / max_w, avail_h / max_h)
 
-    for idx, (sub, _bbox) in enumerate(cropped, 1):
+    for idx, (sub, _bbox) in enumerate(cropped, start_idx):
         if scale < 1.0:
             nw = max(1, int(round(sub.width * scale)))
             nh = max(1, int(round(sub.height * scale)))
@@ -679,7 +680,7 @@ def cmd_slice_sheet(args: argparse.Namespace) -> None:
         out_path = out_dir / f"frame_{idx:03d}.png"
         frame.save(out_path, "PNG")
 
-    print(f"Sliced & aligned ({args.align}) {len(cropped)} frames on {canvas_w}x{canvas_h} -> {out_dir}")
+    print(f"Sliced & aligned ({args.align}) {len(cropped)} frames on {canvas_w}x{canvas_h} (start={start_idx}) -> {out_dir}")
     if heights:
         mn, mx = min(heights), max(heights)
         drift = (mx - mn) / max(1, mx)
@@ -749,7 +750,21 @@ def cmd_stitch(args: argparse.Namespace) -> None:
     seq: List[Path] = list(files)
     if args.pingpong and len(seq) > 2:
         seq = seq + list(reversed(seq[1:-1]))
-    seq = seq * max(1, args.loops)
+    base_cycle = list(seq)
+    loops = max(1, args.loops)
+    target_src_frames = 0
+    if getattr(args, "target_frames", 0) and args.target_frames > 0:
+        out_fps_est = args.out_fps or max(24, int(round(args.fps)))
+        target_dur = args.target_frames / max(1.0, float(out_fps_est))
+        target_src_frames = max(1, int(math.ceil(target_dur * args.fps / max(1, args.hold))))
+    elif getattr(args, "duration", 0.0) and args.duration > 0:
+        target_src_frames = max(1, int(math.ceil(args.duration * args.fps / max(1, args.hold))))
+
+    if target_src_frames > 0:
+        reps = max(1, math.ceil(target_src_frames / max(1, len(base_cycle))))
+        seq = (base_cycle * reps)[:target_src_frames]
+    else:
+        seq = base_cycle * loops
 
     bg_img: Optional[Image.Image] = None
     if args.bg_image:
@@ -871,7 +886,10 @@ def cmd_parallax(args: argparse.Namespace) -> None:
     out_h += out_h % 2
 
     fps = max(1, int(args.fps))
-    total_frames = max(2, int(round(args.duration * fps)))
+    if getattr(args, "frames", 0) and args.frames > 0:
+        total_frames = max(2, int(args.frames))
+    else:
+        total_frames = max(2, int(round(args.duration * fps)))
     drift = float(args.drift)
     zoom = float(args.zoom)
     n_layers = len(loaded)
@@ -1194,8 +1212,310 @@ def _blend_whip_transition(prev_img: Image.Image, next_img: Image.Image, directi
     return canvas
 
 
+CAPTION_STYLES = ("hormozi", "anime", "cartoon90s", "minimal", "karaoke")
+
+_FONT_CACHE: Dict[Tuple[str, int], object] = {}
+
+
+def _load_bold_font(size: int, style: str = "bold"):
+    key = (style, size)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
+    candidates = (
+        [
+            "/System/Library/Fonts/Supplemental/Impact.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/Library/Fonts/Arial Unicode.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+        if style == "impact"
+        else [
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/System/Library/Fonts/HelveticaNeue.ttc",
+            "/Library/Fonts/Arial Unicode.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+    )
+    font = None
+    for fp in candidates:
+        if Path(fp).exists():
+            try:
+                font = ImageFont.truetype(fp, size=size)
+                break
+            except Exception:
+                continue
+    if font is None:
+        font = ImageFont.load_default()
+    _FONT_CACHE[key] = font
+    return font
+
+
+def _normalize_caption_segments(raw_caps: list) -> List[dict]:
+    """Ensure every caption segment has word-level timings (auto-split if absent)."""
+    segs: List[dict] = []
+    for item in raw_caps:
+        s = float(item["start"])
+        e = float(item["end"])
+        text = str(item.get("text", "")).strip()
+        speaker = str(item.get("speaker", "")).strip()
+        if not text or e <= s:
+            continue
+        words = item.get("words")
+        if not words:
+            toks = text.split()
+            total_chars = sum(max(1, len(tk)) for tk in toks)
+            cur = s
+            words = []
+            for tk in toks:
+                wdur = (e - s) * (max(1, len(tk)) / total_chars)
+                words.append({"w": tk, "s": cur, "e": cur + wdur})
+                cur += wdur
+        segs.append({"start": s, "end": e, "text": text, "speaker": speaker, "words": words})
+    return segs
+
+
+def _draw_caption_overlay(
+    frame: Image.Image,
+    cur_t: float,
+    segments: Sequence[dict],
+    style: str = "hormozi",
+) -> Image.Image:
+    """Burn styled, safe-zone-aware animated captions onto a frame."""
+    active = None
+    for seg in segments:
+        if seg["start"] <= cur_t <= seg["end"]:
+            active = seg
+            break
+    if active is None:
+        return frame
+
+    w, h = frame.size
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    # Active word index
+    words = active["words"]
+    active_wi = 0
+    for idx, wd in enumerate(words):
+        if wd["s"] <= cur_t <= wd["e"]:
+            active_wi = idx
+            break
+        if cur_t > wd["e"]:
+            active_wi = idx
+
+    # Fade factor at segment edges
+    seg_dur = max(0.05, active["end"] - active["start"])
+    local_t = cur_t - active["start"]
+    fade = min(1.0, local_t / min(0.10, seg_dur * 0.25), (active["end"] - cur_t) / min(0.10, seg_dur * 0.25))
+    alpha_scale = int(round(max(0.0, min(1.0, fade)) * 255))
+
+    # Safe zone: keep clear of TikTok/Shorts bottom 18% UI & right 12% icons
+    max_text_w = int(w * 0.82)
+
+    if style == "hormozi":
+        # Show punchy 3-word chunk centered around active word, uppercase Impact bold
+        chunk_idx = active_wi // 3
+        chunk = words[chunk_idx * 3 : (chunk_idx + 1) * 3]
+        local_active = active_wi - chunk_idx * 3
+        fsize = max(24, int(w * 0.095))
+        font = _load_bold_font(fsize, "impact")
+        stroke = max(3, int(fsize * 0.11))
+
+        tokens = [c["w"].upper() for c in chunk]
+        space_w = int(draw.textlength(" ", font=font))
+        widths = [int(draw.textlength(tk, font=font)) for tk in tokens]
+        total_w = sum(widths) + space_w * max(0, len(tokens) - 1)
+        # Shrink slightly if chunk exceeds safe width
+        if total_w > max_text_w:
+            fsize = max(18, int(fsize * (max_text_w / total_w)))
+            font = _load_bold_font(fsize, "impact")
+            space_w = int(draw.textlength(" ", font=font))
+            widths = [int(draw.textlength(tk, font=font)) for tk in tokens]
+            total_w = sum(widths) + space_w * max(0, len(tokens) - 1)
+
+        cx = (w - total_w) // 2
+        cy = int(h * 0.72)
+        for i, (tk, tw) in enumerate(zip(tokens, widths)):
+            is_act = i == local_active
+            fill = (253, 224, 71, alpha_scale) if is_act else (255, 255, 255, alpha_scale)
+            y_pop = cy - (6 if is_act else 0)
+            draw.text((cx, y_pop + 4), tk, font=font, fill=(0, 0, 0, int(alpha_scale * 0.7)))
+            draw.text(
+                (cx, y_pop),
+                tk,
+                font=font,
+                fill=fill,
+                stroke_width=stroke,
+                stroke_fill=(0, 0, 0, alpha_scale),
+            )
+            cx += tw + space_w
+
+    elif style == "cartoon90s":
+        # Chunky tilted/boxed Saturday-morning comic caption banner
+        chunk_idx = active_wi // 4
+        chunk = words[chunk_idx * 4 : (chunk_idx + 1) * 4]
+        local_active = active_wi - chunk_idx * 4
+        fsize = max(20, int(w * 0.072))
+        font = _load_bold_font(fsize, "impact")
+        tokens = [c["w"].upper() for c in chunk]
+        line_str = " ".join(tokens)
+        tw = int(draw.textlength(line_str, font=font))
+        if tw > max_text_w:
+            fsize = max(16, int(fsize * (max_text_w / tw)))
+            font = _load_bold_font(fsize, "impact")
+            tw = int(draw.textlength(line_str, font=font))
+
+        pad_x, pad_y = 20, 12
+        bx0 = (w - tw) // 2 - pad_x
+        by0 = int(h * 0.73) - pad_y
+        bx1 = bx0 + tw + 2 * pad_x
+        by1 = by0 + fsize + 2 * pad_y
+        # Comic hard drop shadow + bright orange-gold pill with thick ink border
+        draw.rounded_rectangle([bx0 + 6, by0 + 6, bx1 + 6, by1 + 6], radius=14, fill=(10, 10, 14, int(alpha_scale * 0.9)))
+        draw.rounded_rectangle([bx0, by0, bx1, by1], radius=14, fill=(249, 115, 22, alpha_scale), outline=(12, 12, 16, alpha_scale), width=4)
+
+        cx = bx0 + pad_x
+        space_w = int(draw.textlength(" ", font=font))
+        for i, tk in enumerate(tokens):
+            fill = (254, 240, 138, alpha_scale) if i == local_active else (255, 255, 255, alpha_scale)
+            draw.text((cx, by0 + pad_y - 2), tk, font=font, fill=fill, stroke_width=3, stroke_fill=(12, 12, 16, alpha_scale))
+            cx += int(draw.textlength(tk, font=font)) + space_w
+
+    elif style == "karaoke":
+        # Full phrase with glowing cyan/magenta word sweep
+        fsize = max(20, int(w * 0.068))
+        font = _load_bold_font(fsize, "bold")
+        tokens = [c["w"] for c in words]
+        # Wrap into max 2 lines
+        lines_toks: List[List[Tuple[int, str]]] = [[]]
+        cur_w = 0
+        sp_w = int(draw.textlength(" ", font=font))
+        for idx, tk in enumerate(tokens):
+            tw = int(draw.textlength(tk, font=font))
+            if lines_toks[-1] and cur_w + sp_w + tw > max_text_w:
+                lines_toks.append([(idx, tk)])
+                cur_w = tw
+            else:
+                lines_toks[-1].append((idx, tk))
+                cur_w += (sp_w if len(lines_toks[-1]) > 1 else 0) + tw
+
+        y_base = int(h * 0.75) - (len(lines_toks) - 1) * int(fsize * 0.65)
+        for li, row in enumerate(lines_toks):
+            row_w = sum(int(draw.textlength(tk, font=font)) for _, tk in row) + sp_w * max(0, len(row) - 1)
+            rx = (w - row_w) // 2
+            ry = y_base + li * int(fsize * 1.35)
+            draw.rounded_rectangle([rx - 14, ry - 8, rx + row_w + 14, ry + fsize + 10], radius=10, fill=(10, 14, 26, int(alpha_scale * 0.72)))
+            for wi, tk in row:
+                tw = int(draw.textlength(tk, font=font))
+                if wi == active_wi:
+                    draw.rounded_rectangle([rx - 5, ry - 4, rx + tw + 5, ry + fsize + 6], radius=7, fill=(6, 182, 212, int(alpha_scale * 0.85)))
+                    col = (255, 255, 255, alpha_scale)
+                elif wi < active_wi:
+                    col = (103, 232, 249, alpha_scale)
+                else:
+                    col = (210, 220, 236, int(alpha_scale * 0.85))
+                draw.text((rx, ry), tk, font=font, fill=col, stroke_width=2, stroke_fill=(8, 10, 18, alpha_scale))
+                rx += tw + sp_w
+
+    else:
+        # `anime` or `minimal`: clean cinema lower-third pill (with optional speaker badge for anime)
+        fsize = max(18, int(w * 0.056))
+        font = _load_bold_font(fsize, "bold")
+        tokens = active["text"].split()
+        lines: List[str] = []
+        cur = ""
+        for tk in tokens:
+            cand = f"{cur} {tk}".strip()
+            if cur and draw.textlength(cand, font=font) > max_text_w:
+                lines.append(cur)
+                cur = tk
+            else:
+                cur = cand
+        if cur:
+            lines.append(cur)
+
+        line_h = int(fsize * 1.32)
+        box_w = max(int(draw.textlength(ln, font=font)) for ln in lines) + 34
+        box_h = len(lines) * line_h + 18
+        bx0 = (w - box_w) // 2
+        by0 = int(h * 0.78) - box_h // 2
+        bg_alpha = int(alpha_scale * (0.68 if style == "anime" else 0.80))
+        draw.rounded_rectangle([bx0, by0, bx0 + box_w, by0 + box_h], radius=12, fill=(10, 14, 24, bg_alpha))
+
+        if style == "anime" and active.get("speaker"):
+            sp_font = _load_bold_font(max(13, int(fsize * 0.62)), "bold")
+            sp_txt = active["speaker"].upper()
+            sp_w = int(draw.textlength(sp_txt, font=sp_font)) + 16
+            draw.rounded_rectangle([bx0, by0 - 26, bx0 + sp_w, by0 - 2], radius=6, fill=(14, 165, 233, alpha_scale))
+            draw.text((bx0 + 8, by0 - 23), sp_txt, font=sp_font, fill=(255, 255, 255, alpha_scale))
+
+        for li, ln in enumerate(lines):
+            lw = int(draw.textlength(ln, font=font))
+            lx = (w - lw) // 2
+            ly = by0 + 10 + li * line_h
+            fill = (255, 250, 220, alpha_scale) if style == "anime" else (245, 248, 255, alpha_scale)
+            draw.text((lx, ly), ln, font=font, fill=fill, stroke_width=2 if style == "anime" else 1, stroke_fill=(0, 0, 0, alpha_scale))
+
+    return Image.alpha_composite(frame.convert("RGBA"), overlay).convert("RGB")
+
+
+def cmd_caption(args: argparse.Namespace) -> None:
+    """Burn animated styled captions onto an existing MP4 (preserving its audio track)."""
+    vid_in = Path(args.video).expanduser().resolve()
+    caps_in = Path(args.captions).expanduser().resolve()
+    vid_out = Path(args.output).expanduser().resolve()
+    vid_out.parent.mkdir(parents=True, exist_ok=True)
+
+    raw = json.loads(caps_in.read_text(encoding="utf-8"))
+    seg_list = raw["segments"] if isinstance(raw, dict) and "segments" in raw else raw
+    segments = _normalize_caption_segments(seg_list)
+
+    # Probe fps of input video
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "default=noprint_wrappers=1:nokey=1", str(vid_in)],
+        capture_output=True, text=True, check=True,
+    )
+    num, _, den = probe.stdout.strip().partition("/")
+    fps = float(num) / float(den or 1) if num else 24.0
+
+    with tempfile.TemporaryDirectory(prefix="nb3_cap_") as tmp:
+        tmp_dir = Path(tmp)
+        raw_dir = tmp_dir / "in"
+        out_dir = tmp_dir / "out"
+        raw_dir.mkdir()
+        out_dir.mkdir()
+
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", str(vid_in), str(raw_dir / "f_%05d.png")],
+            check=True, capture_output=True,
+        )
+        frames = sorted(raw_dir.glob("f_*.png"))
+        for idx, fp in enumerate(frames):
+            cur_t = idx / fps
+            im = Image.open(fp).convert("RGB")
+            im = _draw_caption_overlay(im, cur_t, segments, style=args.style)
+            im.save(out_dir / fp.name, "PNG")
+
+        # Re-encode video and copy original audio stream if present
+        cmd = [
+            "ffmpeg", "-y",
+            "-framerate", f"{fps:.6f}",
+            "-i", str(out_dir / "f_%05d.png"),
+            "-i", str(vid_in),
+            "-map", "0:v:0", "-map", "1:a?",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+            "-c:a", "copy", "-shortest", "-movflags", "+faststart",
+            str(vid_out),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print("FFmpeg caption mux error:\n" + res.stderr, file=sys.stderr)
+            sys.exit(res.returncode)
+    print(f"Burned {len(segments)} '{args.style}' captions across {len(frames)} frames -> {vid_out}")
+
+
 def cmd_cinema(args: argparse.Namespace) -> None:
-    """Render a multi-shot portrait/landscape short film with camera moves and VFX from a storyboard JSON."""
+    """Render a multi-shot portrait/landscape short film with camera moves, VFX, and optional captions."""
     sb_path = Path(args.storyboard).expanduser().resolve()
     sb = json.loads(sb_path.read_text(encoding="utf-8"))
     base_dir = sb_path.parent
@@ -1210,6 +1530,22 @@ def cmd_cinema(args: argparse.Namespace) -> None:
         print("ERROR: Storyboard JSON must contain a non-empty `shots` list.", file=sys.stderr)
         sys.exit(1)
 
+    # Optional proportional scaling to hit an exact --total-duration or --target-frames
+    raw_total_dur = sum(float(s.get("duration", 1.2)) for s in shots)
+    dur_scale = 1.0
+    if getattr(args, "target_frames", 0) and args.target_frames > 0:
+        desired_dur = args.target_frames / max(1.0, float(fps))
+        dur_scale = desired_dur / max(0.1, raw_total_dur)
+    elif getattr(args, "total_duration", 0.0) and args.total_duration > 0:
+        dur_scale = float(args.total_duration) / max(0.1, raw_total_dur)
+
+    captions_segs: List[dict] = []
+    if getattr(args, "captions", ""):
+        cap_raw = json.loads(Path(args.captions).expanduser().resolve().read_text(encoding="utf-8"))
+        seg_list = cap_raw["segments"] if isinstance(cap_raw, dict) and "segments" in cap_raw else cap_raw
+        captions_segs = _normalize_caption_segments(seg_list)
+    cap_style = getattr(args, "caption_style", "hormozi")
+
     out_mp4 = Path(args.output).expanduser().resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1222,7 +1558,7 @@ def cmd_cinema(args: argparse.Namespace) -> None:
             img_path = (base_dir / img_path).resolve()
         im = Image.open(img_path).convert("RGB")
 
-        dur = float(shot.get("duration", 1.2))
+        dur = float(shot.get("duration", 1.2)) * dur_scale
         n_frames = max(2, int(round(dur * fps)))
         camera = shot.get("camera", "dolly-in")
         zoom_from = float(shot.get("zoom_from", 1.06 if camera != "dolly-out" else 1.24))
@@ -1283,6 +1619,8 @@ def cmd_cinema(args: argparse.Namespace) -> None:
     with tempfile.TemporaryDirectory(prefix="nb3_cinema_") as tmp:
         tmp_dir = Path(tmp)
         for i, fr in enumerate(final_frames, 1):
+            if captions_segs:
+                fr = _draw_caption_overlay(fr, (i - 1) / max(1.0, float(fps)), captions_segs, style=cap_style)
             fr.save(tmp_dir / f"c_{i:05d}.png", "PNG")
 
         cmd = [
@@ -1625,6 +1963,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sl.add_argument("--pad", type=int, default=24)
     p_sl.add_argument("--canvas", default="", help="Optional WxH e.g. 512x512")
     p_sl.add_argument("--order", choices=["row-major", "col-major"], default="row-major")
+    p_sl.add_argument("--start-index", type=int, default=1, help="Starting frame number for multi-sheet appending")
     p_sl.set_defaults(func=cmd_slice_sheet)
 
     p_cs = sub.add_parser("contact-sheet", help="Build a numbered QA contact sheet")
@@ -1643,6 +1982,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--out-fps", type=int, default=0)
     p_st.add_argument("--hold", type=int, default=1)
     p_st.add_argument("--loops", type=int, default=1)
+    p_st.add_argument("--duration", type=float, default=0.0, help="Target output duration in seconds (auto-loops frames)")
+    p_st.add_argument("--target-frames", type=int, default=0, help="Exact target output frame count (auto-loops frames)")
     p_st.add_argument("--pingpong", action="store_true")
     p_st.add_argument("--width", type=int, default=0)
     p_st.add_argument("--height", type=int, default=0)
@@ -1658,6 +1999,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_px.add_argument("inputs", nargs="+", help="Layer directory or ordered layer PNGs (back-to-front)")
     p_px.add_argument("-o", "--output", required=True)
     p_px.add_argument("--duration", type=float, default=4.0)
+    p_px.add_argument("--frames", type=int, default=0, help="Exact number of frames to render (overrides duration * fps)")
     p_px.add_argument("--fps", type=int, default=24)
     p_px.add_argument("--width", type=int, default=0)
     p_px.add_argument("--height", type=int, default=0)
@@ -1672,12 +2014,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_cn.add_argument("storyboard", help="Path to storyboard JSON defining shots, camera moves, transitions, and VFX")
     p_cn.add_argument("-o", "--output", required=True)
     p_cn.add_argument("--fps", type=int, default=0)
+    p_cn.add_argument("--total-duration", type=float, default=0.0, help="Scale shot durations proportionally to hit exact seconds (e.g. 15, 30, 60)")
+    p_cn.add_argument("--target-frames", type=int, default=0, help="Scale shot durations proportionally to hit exact output frame count")
+    p_cn.add_argument("--captions", default="", help="Optional captions JSON to burn in")
+    p_cn.add_argument("--caption-style", choices=list(CAPTION_STYLES), default="hormozi")
     p_cn.add_argument("--width", type=int, default=0)
     p_cn.add_argument("--height", type=int, default=0)
     p_cn.add_argument("--gif", default="")
     p_cn.add_argument("--gif-width", type=int, default=300)
     p_cn.add_argument("--gif-fps", type=int, default=14)
     p_cn.set_defaults(func=cmd_cinema)
+
+    p_cap = sub.add_parser("caption", help="Burn animated styled captions onto any MP4 (preserving audio)")
+    p_cap.add_argument("video", help="Input MP4 file")
+    p_cap.add_argument("captions", help="Captions JSON with start/end/text (and optional word timings)")
+    p_cap.add_argument("-o", "--output", required=True)
+    p_cap.add_argument("--style", choices=list(CAPTION_STYLES), default="hormozi")
+    p_cap.set_defaults(func=cmd_caption)
 
     p_hf = sub.add_parser("scaffold-hyperframes", help="Create a ready-to-render HyperFrames composition")
     p_hf.add_argument("project_dir")

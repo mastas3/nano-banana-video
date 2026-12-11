@@ -320,6 +320,18 @@ nano-banana-video/
 
 ---
 
+## Companion Skills (Complete AI Short-Film Studio)
+
+Combine `nano-banana-video` with its two companion skills for a full **character → shots → camera/VFX → synced sound** workflow:
+
+| Skill | What It Adds | Install |
+|---|---|---|
+| [`mastas3/nano-banana-character-bible`](https://github.com/mastas3/nano-banana-character-bible) | 4-angle turnarounds, expression sheets, exact hex palettes & identity-locked prompts | `npx skills add mastas3/nano-banana-character-bible` |
+| **`mastas3/nano-banana-video`** *(this repo)* | 9:16 portrait short films (`cinema`), sprite loops, material swaps & 2.5D parallax | `npx skills add mastas3/nano-banana-video` |
+| [`mastas3/short-film-sfx`](https://github.com/mastas3/short-film-sfx) | Auto-cued procedural Foley, stereo whip-pans, impact hits & auto-ducked music beds | `npx skills add mastas3/short-film-sfx` |
+
+---
+
 ## Security & Permissions Notice
 
 - **100% local processing by default:** `doctor`, `init`, `register`, `status`, `chroma-key`, `slice-sheet`, `contact-sheet`, `stitch`, `parallax`, and `scaffold-hyperframes` run completely offline using local `Pillow`, `numpy`, and `ffmpeg`.

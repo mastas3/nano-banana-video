@@ -66,7 +66,7 @@
 
 Nano Banana 3 is an image model, not a video diffuser. If you naively ask an agent to generate **every frame of a 5-second 24 fps clip**, you burn **120 image calls** (~$4–$14), wait minutes, and end up with ugly frame-to-frame "boiling" flicker.
 
-**`nano-banana-video`** replaces brute force with **four NB3-native animation pipelines** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
+**`nano-banana-video`** replaces brute force with **seven animation modes** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
 
 | Approach | Image Calls | Motion Quality | Best For |
 |---|---:|---|---|
@@ -75,6 +75,23 @@ Nano Banana 3 is an image model, not a video diffuser. If you naively ask an age
 | ✅ **Mode 2 · Stop-Motion / Masked Edits** | **1–16** | Intentional 2–12 fps or crossfaded | Material swaps w/ live reflections, relighting sweeps, curved surface text |
 | ✅ **Mode 3 · Single-Call Sprite Sheet** | **1** (4–16 frames) | Crisp looping cycles | Game sprites, mascots, Telegram/web stickers, 360° turntables |
 | ✅ **Mode 4 · Portrait Cinema Short (`cinema`)** | **3–6** (parallel!) | Dramatic 20–30 fps camera rigs + VFX | 9:16 anime trailers, 90s cel cartoons, sci-fi VFX Shorts/Reels/TikToks |
+| **5 · Drawn motion (`motion`)** | Plate + pose sheets | Timed drawings, joints and paths | A reach, a turn or several actors moving together |
+| **6 · Continuous action (`continuous`)** | Reuse sheets | One clock across named sections | Gestures that cross story beats |
+| **7 · Mixed footage (`hybrid`)** | Existing clips + artwork | Frame-accurate local video layers | Combining drawn action with approved footage |
+
+## New in 2.0 · Direct a performance over several seconds
+
+<img src="examples/clockwork-chase.gif" alt="A clockwork frog jumps twice while a hinged brass arm holds a moving light ahead of it" width="440">
+
+The frog uses four drawings. The lamp follows a moving target. Two rigid links bend to place the light, and the jumps carry across the section boundaries. Run the demo offline from the repo root after installing the dependencies and FFmpeg.
+
+```bash
+python3 examples/clockwork.py
+# Edit out/clock/scene.json, then run again with your changes
+python3 scripts/nb3_video.py continuous out/clock/scene.json --report out/review.json -o out/take.mp4
+```
+
+The [motion and audio guide](references/motion.md) covers timed poses, looping actions, parent joints, two-link inverse kinematics, contact checks, local clip layers and optional binaural sound. With `spatial`, a WAV can travel around the listener. This command needs SciPy and the separate [MIT KEMAR measurements](https://sound.media.mit.edu/resources/KEMAR.html) by Bill Gardner and Keith Martin.
 
 ---
 
@@ -325,6 +342,10 @@ scripts/nb3_video.py <command>
   contact-sheet         Render numbered checkerboard QA strips before final export
   stitch                Compile frames to H.264 MP4 + palette GIF (--duration / --target-frames / --crossfade / --pingpong)
   parallax              Render silky offline 2.5D multi-plane camera parallax MP4 + seamless GIF (--frames / --duration)
+  motion                Render paths, parented joints, pose changes and two-link inverse kinematics
+  continuous            Render multiple sections on one clock with an optional review report
+  hybrid                Layer local movie clips with drawings
+  spatial               Mix moving WAV sources for headphones (optional SciPy and KEMAR data)
   cinema                Direct multi-shot 9:16 / 16:9 short films with camera rigs, VFX, --total-duration & captions
   caption               Burn 5 styles of word-synced animated subtitles onto any MP4 (preserving audio)
   scaffold-hyperframes  Generate a lint-clean HyperFrames project (index.html + templated scene.html)
@@ -341,12 +362,16 @@ nano-banana-video/
 ├── LICENSE                     # MIT
 ├── requirements.txt            # pillow, numpy (+ optional google-genai)
 ├── scripts/
-│   └── nb3_video.py            # Self-contained deterministic video/image CLI
+│   ├── nb3_video.py            # Video/image CLI
+│   ├── nb3_motion.py           # Poses, rigs, paths and layered video
+│   └── nb3_spatial.py          # Optional headphone mix
 ├── references/
+│   ├── motion.md               # Motion plans, contact checks and sound paths
 │   ├── modes.md                # Prompt templates & alignment recipes (Modes 1–3)
 │   ├── hyperframes-bridge.md   # HyperFrames composition & Studio editing guide
 │   └── direct-api-fallback.md  # Optional GEMINI_API_KEY & NB3 parameter guide
 ├── tests/
+│   ├── test_motion.py          # Timeline, joints, video and spatial audio
 │   └── test_nb3_video.py       # Offline deterministic unittest suite
 └── examples/                   # Real end-to-end visual assets & rendered GIFs
 ```

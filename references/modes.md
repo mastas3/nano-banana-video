@@ -76,7 +76,7 @@ with generous green margin around the subject in each cell so limbs never cross 
 Best for vertical **9:16 Shorts / Reels / TikToks** (anime sakuga trailers, 1990s cel-animated cartoons, or photorealistic VFX cinema) built from 3–6 high-impact storyboard shots.
 
 ### Directing Rules
-1. **Vary camera angle on every cut:** Alternate `Extreme Low-Angle Wide` → `Dutch-Tilt Extreme Close-Up` → `Foreshortened Action Lunge` → `Backlit Climax Silhouette` so every edit hits like cinema.
+1. **Choose a viewpoint for the action.** Hold the camera when the movement within the frame tells the story. Change angle to reveal information, follow an eyeline or show a shift in power. Check framing across adjacent shots.
 2. **Lock character & wardrobe tokens across prompts:** Repeat identical character silhouette, hair, outfit color, and lighting palette in every shot prompt (and specify `9:16 vertical portrait, NO text, NO subtitles, NO borders`).
 3. **Match camera rig + VFX to genre:**
    - **Anime Sakuga:** `pan-up` + `crash-zoom` + `dutch-tilt`, VFX `["rain", "speedlines", "chromatic", "shake", "flash", "embers"]`, transitions `"whip-left"` & `"flash"`.

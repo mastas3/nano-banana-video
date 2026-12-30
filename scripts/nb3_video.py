@@ -8,7 +8,7 @@ direct Gemini API fallback (`generate` / `edit`) for Claude Code, Codex,
 Cursor, and standalone CI workflows.
 
 Dependencies: Python 3.9+, Pillow, numpy, ffmpeg/ffprobe.
-Optional (only for `generate`/`edit` API fallback): google-genai.
+Optional for `generate`/`edit`: google-genai. Optional for `spatial`: scipy and MIT KEMAR compact.zip.
 """
 
 from __future__ import annotations
@@ -1881,16 +1881,47 @@ def cmd_scaffold_hyperframes(args: argparse.Namespace) -> None:
 # CLI parser
 # ---------------------------------------------------------------------------
 
+def cmd_spatial(args: argparse.Namespace) -> None:
+    try:
+        from nb3_spatial import command
+    except ImportError as err:
+        raise SystemExit("spatial requires numpy and scipy. Install: pip install numpy scipy") from err
+    command(args)
+
+
+def cmd_motion(args: argparse.Namespace) -> None:
+    from nb3_motion import command
+    command(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Helper CLI for the nano-banana-video skill.")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    for mode, help_text in [
+        ("motion", "Render timed drawings, paths and parented joints"),
+        ("continuous", "Render named sections on one unbroken timeline"),
+        ("hybrid", "Combine local movie layers with animated artwork"),
+    ]:
+        m = sub.add_parser(mode, help=help_text)
+        m.add_argument("plan", help="Motion JSON (see references/motion.md)")
+        m.add_argument("-o", "--output", required=True, help="Destination MP4")
+        m.add_argument("--report", type=Path, help="Save visual review markers in JSON")
+        m.add_argument("--audio", type=Path, help="Local soundtrack, padded or cut to length")
+        m.set_defaults(func=cmd_motion)
+
+    sp = sub.add_parser("spatial", help="Mix moving sounds for headphones with MIT KEMAR data")
+    sp.add_argument("plan", type=Path)
+    sp.add_argument("--hrir", type=Path, required=True, help="Local KEMAR compact.zip")
+    sp.add_argument("-o", "--output", type=Path, required=True)
+    sp.set_defaults(func=cmd_spatial)
 
     p_doc = sub.add_parser("doctor", help="Check local dependencies (Pillow, numpy, ffmpeg, optional API SDK)")
     p_doc.set_defaults(func=cmd_doctor)
 
     p_init = sub.add_parser("init", help="Initialize a resumable animation project workspace")
     p_init.add_argument("project_dir")
-    p_init.add_argument("--mode", choices=["layers", "stopmotion", "spritesheet"], required=True)
+    p_init.add_argument("--mode", choices=["layers", "stopmotion", "spritesheet", "motion", "continuous", "hybrid"], required=True)
     p_init.add_argument("--fps", type=float, default=8.0)
     p_init.add_argument("--width", type=int, default=1080)
     p_init.add_argument("--height", type=int, default=1080)

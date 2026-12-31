@@ -46,6 +46,8 @@ A flight that turns more than 60 degrees in `roll` or `yaw` keeps its angular mo
 
 ## Limits
 
+- **Fights and flying.** The body path changes, so a blade or hand that met another actor before may miss by metres afterwards. Apply weight first, then place the hits, or leave it off for that shot. Leave it off for anyone who hovers or flies. Always read `conflicts` with `allow_miss: true`, because an impossible move is still drawn.
+- **Sliding feet** look like one long flight when contacts are inferred. List `contacts` for footwork that was not planted when it was drawn.
 - Balance treats the body as one mass over the feet. Turning the trunk or swinging the arms does not help it balance, and flights that do not spin do not conserve angular momentum.
 - Ankles stay fixed in a contact. The heel does not peel off before a jump. Feet turn with `yaw`, so a turn on the ground pivots them, which the report lists.
 - A flight that turns in `roll` and `yaw` together keeps its authored rotation.

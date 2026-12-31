@@ -166,47 +166,62 @@ class RangeTest(Folder):
 class KeyTest(Folder):
     """A key must change whenever a picture changes. Where it is safe, only then."""
 
-    def key(self, plan, a, b):
-        tracks = motion.parse_plan(plan, self.base, "motion")[4]
-        return json.dumps(shots.view("motion", plan, self.base, a, b, Hashes(), tracks), sort_keys=True)
-
-    def frames(self, plan, a, b):
-        size, fps, _, bg, layers, _ = motion.parse_plan(plan, self.base, "motion")
-        motion.picture.cache_clear()
-        return [im.tobytes() for im in motion.play(layers, size, fps, bg, a, b)]
+    def look(self, plan, a, b):
+        """The key material of a range, and exactly what the engine would paste on each frame."""
+        *_, tracks, _ = motion.parse_plan(plan, self.base, "motion")
+        view = shots.view("motion", plan, self.base, a, b, self.hashes, tracks)
+        shown = []
+        for t in range(a, b):
+            parents = {}
+            for layer in tracks:
+                pos, rot, alpha, pose = motion.world(layer, t, parents)
+                if alpha and layer["files"]:
+                    shown.append((pos, rot, alpha, self.hashes(layer["files"][pose]), layer["anchor"]))
+        return json.dumps(view, sort_keys=True), shown
 
     def test_random_edits_never_leave_a_stale_part(self):
+        self.hashes = Hashes()
         rng, seen = random.Random(11), {"same": 0, "drawn again": 0, "for nothing": 0}
-        for _ in range(220):
+        for _ in range(1500):
             plan = scene()
             if rng.random() < 0.7:
                 del plan["layers"][1]["register"]
-            a = rng.randrange(0, 60, 10)
-            b = a + rng.choice([1, 10, 20])
+            for row in plan["layers"]:  # Enough keys that some lie far from the range.
+                names = ["x", "y", "scale"] if "ik" in row else ["x", "y", "scale", "angle"]
+                have = {k["f"]: k for k in row.get("keys", [])}
+                for f in rng.sample(range(79), rng.randint(0, 7)):
+                    have.setdefault(f, {"f": f})[rng.choice(names)] = rng.uniform(1, 9)
+                row["keys"] = [have[f] for f in sorted(have)]
+            a = rng.randrange(0, 70)
+            b = a + rng.choice([1, 4, 10])
             other = copy.deepcopy(plan)
             row = rng.choice(other["layers"])
-            what = rng.choice(["key", "key", "key", "drop", "in", "out", "cycle", "ease", "poses", "frames"])
-            if what == "key" and row.get("keys"):
-                name = rng.choice(["x", "y", "opacity", "scale", *([] if "ik" in row else ["angle"])])
-                rng.choice(row["keys"])[name] = rng.choice([0.25, 0.5, 0.75])
-            elif what == "drop" and len(row.get("keys", [])) > 1:
+            what = rng.choice(["key", "key", "drop", "in", "out", "cycle", "ease", "poses", "frames", "parent"])
+            if what == "key" and row["keys"]:
+                key = rng.choice(row["keys"])
+                name = rng.choice(sorted(set(key) - {"f"}) or ["x"])
+                key[name] = 1 if name == "pose" else rng.uniform(1, 9)
+            elif what == "drop" and row["keys"]:
                 row["keys"].pop(rng.randrange(len(row["keys"])))
-            elif what in ("in", "out"):
-                row[what] = rng.randrange(1, 40) + (40 if what == "out" else 0)
-            elif what == "cycle" and "cycle" in row:
-                row["cycle"] = rng.randint(1, 5)
+            elif what == "in":
+                row["in"] = rng.randrange(1, 40)
+            elif what == "out":
+                row["out"] = rng.randrange(41, 80)
+            elif what == "cycle":
+                other["layers"][2]["cycle"] = rng.randint(1, 5)
             elif what == "ease":
                 row["ease"] = rng.choice(["linear", "hold"])
             elif what == "poses" and "poses" in row:
                 row["poses"][rng.randrange(len(row["poses"]))] = "cel3.png"
             elif what == "frames":
                 other["frames"] = 90
-            same_key = self.key(plan, a, b) == self.key(other, a, b)
-            same_look = self.frames(plan, a, b) == self.frames(other, a, b)
-            self.assertFalse(same_key and not same_look, (what, row, a, b))
-            seen["same" if same_key else "for nothing" if same_look else "drawn again"] += 1
-        self.assertGreater(seen["same"], 50)
-        self.assertGreater(seen["drawn again"], 50)
+            elif what == "parent":
+                del other["layers"][2]["parent"]
+            (key, shown), (other_key, other_shown) = self.look(plan, a, b), self.look(other, a, b)
+            self.assertFalse(key == other_key and shown != other_shown, (what, row, a, b))
+            seen["same" if key == other_key else "for nothing" if shown == other_shown else "drawn again"] += 1
+        self.assertGreater(seen["same"], 300)
+        self.assertGreater(seen["drawn again"], 300)
 
     def test_later_body_keys_keep_earlier_parts(self):
         plan, late, near = fight(), fight(), fight()
@@ -221,6 +236,11 @@ class KeyTest(Folder):
         np.testing.assert_array_equal(rows(plan)[:20], rows(late)[:20])
         self.assertNotEqual(key(plan, 60), key(near, 60))
         self.assertFalse(np.array_equal(rows(plan)[:60], rows(near)[:60]))
+        # Cloth in a late part still depends on how the performance began.
+        early = fight()
+        early["actors"][0]["keys"][0]["root"] = [-1, 0.9, 0.4]
+        self.assertNotEqual(key(plan, 60), key(early, 60))
+        self.assertFalse(np.array_equal(rows(plan)[59], rows(early)[59]))
         # A field that this module does not know could reach any frame.
         plan["dynamics"], late["dynamics"] = {}, {}
         self.assertNotEqual(key(plan, 20), key(late, 20))
@@ -537,25 +557,26 @@ class FilmTest(Folder):
 
 class JoinTest(Folder):
     def test_hundreds_of_uneven_parts_keep_exact_time(self):
-        # At 7 fps no part length is a whole number of microseconds.
+        # At 60 fps these lengths are not whole milliseconds, the unit an MP4 stores for a part.
         rng, parts, sources, total = random.Random(3), [], {}, 0
         for n in (1, 2, 3, 5, 11):
             file = self.base / f"it's {n}.mp4"
             raw = np.random.default_rng(n).integers(0, 255, (n, 16, 16, 3), np.uint8).tobytes()
-            subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "16x16", "-r", "7",
-                            "-i", "-", *shots.ENCODER, "-video_track_timescale", "1792", str(file)], input=raw, check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "16x16", "-r", "60",
+                            "-i", "-", *shots.ENCODER, "-video_track_timescale", "15360", str(file)],
+                           input=raw, check=True)
             sources[n] = file, decoded(file, shape=(16, 16, 3))
         for _ in range(300):
-            n = rng.choice(list(sources))
+            n = rng.choice([1, 1, 1, 1, *sources])
             parts.append((sources[n][0], n))
             total += n
         out = self.base / "joined.mp4"
-        reel.join(parts, out, 7, self.base)
+        reel.join(parts, out, 60, self.base)
         want = np.concatenate([sources[n][1] for _, n in parts])
         self.assertEqual(len(want), total)
         np.testing.assert_array_equal(decoded(out, shape=(16, 16, 3)), want)
         with self.assertRaisesRegex(ValueError, "of 4 frames"):
-            reel.check(sources[5][0], 4, 7)
+            reel.check(sources[5][0], 4, 60)
 
 
 if __name__ == "__main__":

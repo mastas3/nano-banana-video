@@ -74,7 +74,7 @@ class FrameWriter:
             self.proc.stdin.write(data)
         except BrokenPipeError:
             self._finish()
-            raise
+            raise SystemExit(f"{self.label}: ffmpeg stopped after {self.count} frames, before the last one") from None
         self.count += 1
 
     def _finish(self) -> None:

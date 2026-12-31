@@ -137,6 +137,12 @@ def draw(canvas, actor, frame, view, ppm, head, perform_drawing=None):
     blade()
 
 
+def check_keys(doc):
+    for actor in doc["actors"]:
+        if "keys" not in actor and "moves" in actor:
+            raise ValueError(f"{actor.get('id')} is written as moves. Run moves expand on the file and use its result")
+
+
 def scene(doc, base):
     """Read everything that shapes the picture of a performance, but not the movement."""
     fps, count = integer(doc.get("fps", 60), 1), integer(doc["frames"], 1)
@@ -148,9 +154,10 @@ def scene(doc, base):
     yaw = number(doc.get("camera_yaw", 12))
     if ppm <= 0 or origin.shape != (2,) or not np.isfinite(origin).all():
         raise ValueError("invalid camera origin or scale")
+    check_keys(doc)
     camera = doc.get("camera")
     if camera is not None and camera != "auto" and not isinstance(camera, dict):
-        raise ValueError('camera must be "auto" or an object of options')
+        raise ValueError('camera must be "auto", an object of options, or null for the fixed view')
     inputs, plate = set(), None
     # What the fixed view shows of the world: left, bottom, right, top in metres.
     area = [-origin[0] / ppm, (origin[1] - h) / ppm, (w - origin[0]) / ppm, origin[1] / ppm]
@@ -256,6 +263,7 @@ def perform(doc, notes=None):
     """
     fps, count = integer(doc.get("fps", 60), 1), integer(doc["frames"], 1)
     moves, notes = [], {} if notes is None else notes
+    check_keys(doc)
     for actor in doc["actors"]:
         options = actor.get("physics", {})
         if not isinstance(options, dict) or options.keys() - {

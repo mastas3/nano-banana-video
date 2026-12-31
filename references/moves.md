@@ -77,6 +77,21 @@ Give the defender time: a parry needs 11 frames before its mark and a slash 31. 
 
 Meetings are made for two actors at a time. With three, give each `start.at`.
 
+## Cues from a film
+
+Blows can follow the sound. Give the moves file the `timeline` of the film, or the film file itself, and write cues where a frame is expected.
+
+```json
+{
+  "fps": 60, "timeline": "film.json", "start": "clash.start-90", "frames": "@film.end",
+  "actors": [{"id": "red", "sword": true, "moves": ["guard", "slash", "guard"]},
+             {"id": "blue", "sword": true, "moves": ["guard", "parry", "guard"]}],
+  "meet": [{"a": "red.slash.hit", "b": "blue.parry.hit", "at": "@clash.start"}]
+}
+```
+
+`start` is the film frame or cue on which frame 0 of the fight falls, the same as `start` of its first shot. Leave it out when that is 0. After a change of the timeline run `moves expand` again. The film checks this and refuses blows that no longer match their cues.
+
 ## A move file
 
 ```json

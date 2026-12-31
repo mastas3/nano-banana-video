@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import random
 import shutil
 import signal
@@ -12,6 +13,7 @@ import time
 import unittest
 import wave
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -184,6 +186,7 @@ class KeyTest(Folder):
         rng, seen = random.Random(11), {"same": 0, "drawn again": 0, "for nothing": 0}
         for _ in range(1500):
             plan = scene()
+            plan["layers"].append({"id": "flag", "parent": "goal", "image": "cel1.png", "keys": [{"f": 0, "x": 4}]})
             if rng.random() < 0.7:
                 del plan["layers"][1]["register"]
             for row in plan["layers"]:  # Enough keys that some lie far from the range.
@@ -244,6 +247,21 @@ class KeyTest(Folder):
         # A field that this module does not know could reach any frame.
         plan["dynamics"], late["dynamics"] = {}, {}
         self.assertNotEqual(key(plan, 20), key(late, 20))
+
+    def test_the_span_of_a_layer_without_a_picture_counts(self):
+        # A parent outside its span hides its children, although it draws nothing itself.
+        plan = {"width": W, "height": H, "fps": FPS, "frames": 48, "layers": [
+            {"id": "group", "in": 0, "out": 48, "keys": [{"f": 0, "x": 40, "y": 20}]},
+            {"id": "kid", "parent": "group", "image": "cel0.png", "keys": [{"f": 0}]}]}
+        edited = copy.deepcopy(plan)
+        edited["layers"][0]["out"] = 10
+        self.hashes = Hashes()
+        (key, shown), (other, other_shown) = self.look(plan, 0, 48), self.look(edited, 0, 48)
+        self.assertNotEqual(shown, other_shown)
+        self.assertNotEqual(key, other)
+        # An edit outside the part still leaves the part alone.
+        edited["layers"][0]["out"] = 40
+        self.assertEqual(self.look(plan, 0, 30), self.look(edited, 0, 30))
 
     def test_unknown_fields_hash_the_files_they_name(self):
         plan = fight()
@@ -493,6 +511,63 @@ class FilmTest(Folder):
         self.assertEqual(len(list(store.root.glob("parts/*/*.mp4"))), before - 1)
         self.assertEqual(self.render()["drawn"], 0)
 
+    def test_a_folder_that_is_not_a_cache_is_left_alone(self):
+        mine = [self.base / "work" / n for n in ("parts/hero/arm.png", "tmp/sketches/old.png", "films/film.json")]
+        for file in mine:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("mine")
+            os.utime(file.parent, (1, 1))
+        plan = self.film
+        for run in (lambda: film.render(plan, self.base / "a.mp4", workers=1, cache=self.base / "work"),
+                    lambda: Cache(self.base / "work").clean()):
+            with self.assertRaisesRegex(ValueError, "not a film cache"):
+                run()
+        self.assertEqual([f.read_text() for f in mine], ["mine"] * 3)
+        self.assertFalse((self.base / "work" / ".gitignore").exists())
+        # Files that somebody puts into a real cache survive as well.
+        store = Cache(self.base / "cache")
+        store.workspace().cleanup()
+        for name in ("parts/hero/arm.png", "tmp/notes/a.txt"):
+            file = store.root / name
+            file.parent.mkdir(parents=True)
+            file.write_text("mine")
+            os.utime(file.parent, (1, 1))
+        store.workspace().cleanup()
+        self.assertEqual(store.clean(), 0)
+        self.assertTrue((store.root / "parts/hero/arm.png").exists() and (store.root / "tmp/notes/a.txt").exists())
+
+    def test_films_of_the_same_name_share_a_cache_safely(self):
+        plans = []
+        for name, color in (("a", "#102030"), ("b", "#302010")):
+            folder = self.base / name
+            folder.mkdir()
+            shot = {"id": "one", "kind": "motion", "plan": "shot.json", "start": 0}
+            (folder / "shot.json").write_text(json.dumps({
+                "width": W, "height": H, "fps": FPS, "frames": 12, "background": color,
+                "layers": [{"id": "x", "image": str(self.base / "cel0.png"), "keys": [{"f": 0}]}]}))
+            plans.append(folder / "film.json")
+            plans[-1].write_text(json.dumps({"width": W, "height": H, "fps": FPS, "frames": 12, "shots": [shot]}))
+        for plan in plans:
+            film.render(plan, workers=1, cache=self.base / "shared")
+        Cache(self.base / "shared").clean()
+        for plan in plans:
+            self.assertEqual(film.render(plan, workers=1, cache=self.base / "shared")["drawn"], 0)
+
+    def test_clean_keeps_the_parts_of_an_unfinished_render(self):
+        plan, cache = self.film, self.base / "new"
+        real, done = film.run, []
+
+        def stops(jobs, count):
+            for row in real(jobs, 1):
+                yield row
+                done.append(row)
+                if len(done) == 2:
+                    raise KeyboardInterrupt
+
+        with mock.patch.object(film, "run", stops), self.assertRaises(KeyboardInterrupt):
+            film.render(plan, workers=1, cache=cache)
+        self.assertEqual(Cache(cache).clean(), 0)
+
     def test_mistakes_name_the_shot(self):
         def shot(i, **change):
             def edit(doc):
@@ -552,6 +627,12 @@ class FilmTest(Folder):
         for name in ("film.json", "cues.json", "fight.json", "card.png", ".film-cache/x.mp4"):
             with self.assertRaisesRegex(ValueError, "choose another output"):
                 film.render(self.film, self.base / name)
+        # The same file under another name, as on a disk that ignores case.
+        os.link(self.base / "card.png", self.base / "other.mp4")
+        with self.assertRaisesRegex(ValueError, "choose another output"):
+            film.render(self.film, self.base / "other.mp4")
+        with self.assertRaisesRegex(ValueError, "is a folder"):
+            film.render(self.film, self.base)
 
     def test_command(self):
         call = [sys.executable, str(SCRIPTS / "nb3_film.py"), str(self.film)]

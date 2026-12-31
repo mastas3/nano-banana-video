@@ -26,9 +26,10 @@ from nb3_joins import Library
 from nb3_mass import apply, stack, turn
 from nb3_motion import integer, number
 from nb3_perform import Performer
+from nb3_timeline import events_for, frame_at
 
 SHIPPED = Path(__file__).resolve().parents[1] / "examples" / "moves"
-OURS = {"library", "actors", "meet", "seed", "vary", "rest", "frames", "solve"}
+OURS = {"library", "actors", "meet", "seed", "vary", "rest", "frames", "solve", "timeline", "start"}
 SCENE = {"fps": 60, "width": 1280, "height": 720, "pixels_per_metre": 150}
 
 
@@ -44,6 +45,26 @@ def load_library(paths=(SHIPPED,)):
     return Library(moves)
 
 
+def cued(doc, folder, fps):
+    """Replace cues such as "@strike.start" by frames of this scene. Also return the cues that place moves.
+
+    `start` is the film frame or cue on which frame 0 of the scene falls, as for a film shot.
+    """
+    from nb3_shotlist import localize  # Loads the drawing engines, which moves do not need.
+
+    events, used = {}, {}
+    if "timeline" in doc:
+        events = events_for(doc["timeline"], folder, fps)
+    zero = frame_at(doc.get("start", 0), events) if events else 0
+    try:
+        doc = {k: localize(v, events, zero, {} if k == "frames" else used, k)
+               if k in ("actors", "meet", "frames") else v
+               for k, v in doc.items()}
+    except ValueError as err:
+        raise ValueError(str(err) if events else f'{err}. Cues need a "timeline" in the moves file') from None
+    return doc, {cue: frame_at(cue[1:], events) - zero for cue in used.values()}
+
+
 def expand(doc, folder=".", library=None):
     """Return (body plan, report) for a sequence document.
 
@@ -53,6 +74,7 @@ def expand(doc, folder=".", library=None):
     if not isinstance(doc, dict) or not doc.get("actors"):
         raise ValueError("a sequence file needs actors, each with an id and moves")
     fps = integer(doc.get("fps", 60), 1)
+    doc, cues = cued(doc, folder, fps)
     if library is None:
         paths = [Path(folder) / p for p in doc["library"]] if "library" in doc else [SHIPPED]
         library = load_library(paths)
@@ -77,6 +99,8 @@ def expand(doc, folder=".", library=None):
             p.plan().solve()
     longest = int(next(iter(cast.values())).times[-1][1][-1])
     plan = {**SCENE, **{k: v for k, v in doc.items() if k not in OURS}, "fps": fps, "frames": longest + 1, "actors": []}
+    if cues:  # A film compares these with its own timeline.
+        plan["cues"] = cues
     report.update(fps=fps, frames=longest + 1, actors={})
     for name, p in cast.items():
         actor = {k: v for k, v in p.actor.items() if k not in ("moves", "start", "dynamics", "wind")}
@@ -177,7 +201,7 @@ def _run(args):
         _write(args.output, json.dumps(clip) + "\n")
         return f"{args.name}: {clip['frames']} frames, {len(clip['keys'])} keys"
     plan, report = expand(doc, args.source.resolve().parent)
-    for owner, field in [(plan, "plate")] + [(a, "head") for a in plan["actors"]]:
+    for owner, field in [(plan, "plate"), *((a, f) for a in plan["actors"] for f in ("head", "drawings"))]:
         if owner.get(field):  # Assets are relative to the plan, so keep them valid from the new folder.
             there = (args.source.resolve().parent / owner[field]).resolve()
             owner[field] = os.path.relpath(there, args.output.resolve().parent)

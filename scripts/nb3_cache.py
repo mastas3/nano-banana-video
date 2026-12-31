@@ -7,18 +7,27 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+MARK = ".nb3-film-cache"  # Only a folder that holds this file is ever cleaned.
+PART = re.compile(r"[0-9a-f]{64}\.(json|mp4|npy)")
 
 
 def digest(value):
     """SHA-256 of a JSON value, independent of key order."""
     text = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(text.encode("utf8")).hexdigest()
+
+
+def same_file(a, b):
+    """Whether two paths lead to one file, also by a link or on a disk that ignores case."""
+    a, b = Path(a), Path(b)
+    return a.resolve() == b.resolve() or (a.exists() and b.exists() and os.path.samefile(a, b))
 
 
 def stamp(path):
@@ -107,36 +116,57 @@ class Cache:
         draft = file.with_suffix(".receipt")
         draft.write_text(json.dumps(note, indent=1) + "\n", encoding="utf8")
         # Without its receipt an old, damaged part cannot be mistaken for the new one.
-        if receipt.exists():
-            receipt.unlink()
+        receipt.unlink(missing_ok=True)
         os.replace(file, receipt.with_suffix(file.suffix))
         os.replace(draft, receipt)
         self.checked[key] = "ready", receipt.with_suffix(file.suffix), meta
 
+    def claim(self):
+        """Make the folder a cache, or refuse one that already holds something else."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        mark = self.root / MARK
+        if not mark.exists():
+            foreign = any(item.name not in (MARK, ".DS_Store") for item in self.root.iterdir())
+            if foreign and not mark.exists():  # Another render may have claimed it just now.
+                raise ValueError(f"{self.root} is not empty and not a film cache, choose a new folder for the cache")
+            mark.touch()
+
     def workspace(self):
         """A private folder on the same disk for files that are still being written."""
+        self.claim()
         room = self.root / "tmp"
         room.mkdir(parents=True, exist_ok=True)
         ignore = self.root / ".gitignore"
         if not ignore.exists():
             ignore.write_text("*\n", encoding="utf8")
-        for old in room.iterdir():
+        for old in room.glob("nb3-*"):
             # Left behind by a run that was killed more than a day ago.
             with contextlib.suppress(OSError):
                 if time.time() - old.stat().st_mtime > 86400:
                     shutil.rmtree(old)
-        return tempfile.TemporaryDirectory(dir=room)
+        return tempfile.TemporaryDirectory(dir=room, prefix="nb3-")
 
-    def remember(self, name, facts=None):
-        """Read, or replace, what a film looked like when it was last complete."""
-        file = self.root / "films" / (name + ".json")
+    def record(self, film):
+        """Where the facts of a film are kept. Films of the same name in other folders differ."""
+        film, root = Path(film).resolve(), self.root.resolve()
+        try:
+            place = Path(os.path.relpath(film, root)).as_posix()  # Survives moving the whole project.
+        except ValueError:  # Another drive on Windows.
+            place = film.as_posix()
+        return self.root / "films" / f"{film.stem}-{digest(place)[:12]}.json"
+
+    def remember(self, film, facts=None):
+        """Read, or replace, what a film looked like when it was last complete, and its parts."""
+        return self._facts(self.record(film), facts)
+
+    def _facts(self, file, facts=None):
         if facts is None:
             try:
                 return json.loads(file.read_text(encoding="utf8"))
             except (OSError, ValueError):
                 return {}
-        file.parent.mkdir(parents=True, exist_ok=True)
         with self.workspace() as tmp:
+            file.parent.mkdir(exist_ok=True)
             draft = Path(tmp) / "facts.json"
             draft.write_text(json.dumps(facts) + "\n", encoding="utf8")
             os.replace(draft, file)
@@ -145,10 +175,13 @@ class Cache:
     def clean(self):
         """Delete every part that no remembered film uses. Return the bytes freed."""
         keep, freed = set(), 0
+        if not self.root.exists():
+            return 0
+        self.claim()
         for film in (self.root / "films").glob("*.json"):
-            keep.update(self.remember(film.stem).get("keys", []))
+            keep.update(self._facts(film).get("keys", []))
         for file in sorted((self.root / "parts").glob("*/*")):
-            if file.name.split(".")[0] not in keep:
+            if PART.fullmatch(file.name) and file.name.split(".")[0] not in keep:
                 freed += file.stat().st_size
                 file.unlink()
         self.checked.clear()

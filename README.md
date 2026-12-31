@@ -83,6 +83,10 @@ Nano Banana 3 is an image model, not a video diffuser. If you naively ask an age
 
 ## 2.2 · Long films
 
+[![Two fighters act out a list of moves, which lights up below them](examples/long-film-showcase.gif)](examples/long-film-showcase.mp4)
+
+**[Watch the 49-second film with sound](examples/long-film-showcase.mp4).** It compares 2.1 with 2.2 and was made with the commands below. Version 2.1 drew the "before" side of the jump, the camera and the drawings.
+
 Write a list of shots. The renderer draws them in parallel, keeps the results and draws only what changed next time. Memory does not grow with the length of the film.
 
 ```bash

@@ -146,7 +146,7 @@ report = paint_actor(canvas, drawn, t, joints, view, yaw)  # every frame, canvas
 
 `view` and `yaw` are the projection and camera angle of `nb3_stage.render`. Paint back cloth first, then
 the actor, then front cloth and the sword. `summary(reports)` gives the worst values and the `asks` of a
-shot or of a part of one, in film frames. `drawn.check()` reads every drawing the sheet uses and names the
+shot or of a part of one, in frames of the scene. `drawn.check()` reads every drawing the sheet uses and names the
 broken ones, before a long render.
 
 Frames can be painted in any order, with the same result. Going forwards is fastest, because only six

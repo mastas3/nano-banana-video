@@ -407,7 +407,7 @@ class Memory(Work):
 
 
 class Asks(Work):
-    def test_a_part_reports_film_frames(self):
+    def test_a_part_reports_scene_frames(self):
         turned = pose({**KEYS[0], "yaw": 80})[0]
         drawn, canvas = load_drawings(self.file, 60), Image.new("RGB", (120, 160))
         at = lambda p: project(p, np.array([60.0, 150.0]), 60, YAW)  # noqa: E731

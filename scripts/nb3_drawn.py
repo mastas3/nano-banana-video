@@ -277,7 +277,7 @@ def summary(rows):
     """Worst values of a shot, or of a part of one, from the reports of paint_actor in frame order.
 
     asks: [{"from", "to", "drawing", "ask"}], one request per run of frames that want a drawing of
-    their own. from and to are film frames, both included.
+    their own. from and to are frames of the scene, both included, as `poses --add` expects them.
     """
     asks, last = [], None
     for row in rows:

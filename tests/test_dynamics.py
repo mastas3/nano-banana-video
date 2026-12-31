@@ -350,11 +350,20 @@ class DynamicsTest(unittest.TestCase):
                     dynamics.perform(actor, frames, FPS)
                 samples, report = dynamics.perform({**actor, "allow_miss": True}, frames, FPS)
                 self.assertTrue(report["conflicts"])
-                self.assertTrue(all(np.isfinite(s["root"]).all() for s in samples))
+                self.assertLess(max(abs(s["root"][1] - 0.85 - lift) for s in samples), 0.01)  # Stays as drawn.
             for fix in ({"physics": {"ground": lift}}, {"dynamics": {"contacts": [{"foot": s, "from": 0, "to": 299} for s in "lr"]}}):
                 samples, report = dynamics.perform({**actor, **fix}, 300, FPS)
                 self.assertEqual((report["conflicts"], report["flights"]), ([], []))
                 self.assertLess(report["pelvis_moved"]["max_m"], 0.02)
+            for frames in (300, 1200):  # The advice for somebody who hovers has to work when it is followed.
+                try:
+                    dynamics.perform(actor, frames, FPS)
+                except ValueError as err:
+                    gravity = float(str(err).rsplit(" ", 1)[1].rstrip("."))
+                hover = {**actor, "dynamics": {"flights": [{"at": 100, "gravity": gravity}]}}
+                _, report = dynamics.perform(hover, frames, FPS)
+                self.assertEqual(report["conflicts"], [])
+                self.assertLess(report["pelvis_moved"]["max_m"], 0.15)
         # A platform that is climbed at the end, with nobody told about it.
         climb = [{"f": 0, "root": [0, 0.85, 0], **feet(0)}, {"f": 40, "root": [0, 0.85, 0], **feet(0)},
                  {"f": 60, "root": [0.4, 1.15, 0], **feet(0.4, 0.375)}]

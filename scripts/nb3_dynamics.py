@@ -145,13 +145,13 @@ def _floating(p):
         above = factor * G * time * time / 8 - arch
         if above <= ASTRAY * p.scale:
             continue
-        drawn[i] = 8 * arch / (G * time * time)
+        drawn[i], hang = 8 * arch / (G * time * time), 0.8 * p.scale / (G * time * time)  # 10 cm of arch.
         sole = min(float(p.want_ankles[s][a : b + 1, 1].min()) for s in "lr") - REST * p.scale
         out.append(
             f"frames {a}-{b} have no foot on the ground at {'one end' if p.footing.stance[a] or p.footing.stance[b] else 'either end'}"
             f", so gravity would carry the body {above:.1f} m above its drawn path. If somebody stands there, "
             f"list the contacts, or set physics.ground to the height of the floor (the soles are lowest at {sole:.2f} m). "
-            f"If the body is meant to hang in the air, set the gravity of that flight to {max(0.01, math.floor(100 * drawn[i]) / 100):.2f}."
+            f"If the body is meant to hang in the air, set the gravity of that flight to {max(drawn[i], hang):.2g}."
         )
     return out, drawn
 

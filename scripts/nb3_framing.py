@@ -155,7 +155,9 @@ class Framing:
             )
             for side, word, value in ((0, "at least", low), (1, "at most", high))
         ]
-        return f"frame {first + frame}: camera cannot frame this, " + " but ".join(parts)
+        return f"frame {first + frame}: camera cannot frame this, " + " but ".join(parts) + (
+            '. Lower "margin", widen "zoom" or "bounds", or set "relax": true to accept the closest view'
+        )
 
     def least_spare(self, chosen, low, high):
         """Smallest overshoot (chosen frames, 2) of the safe area that makes them possible.

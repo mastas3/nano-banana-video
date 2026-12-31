@@ -283,6 +283,15 @@ class MovesTest(unittest.TestCase):
             row = clearance(Still("a", {"wrist_l": middle + 1.5 * reach, "sword": middle}), victim)["a_blade_to_b_m"]
             self.assertLess(row["least"], 0)
             self.assertEqual(row["part"], part)
+        # Every stay inside the body is listed, not only the worst one.
+        victim, stabber = Still("b", far, 12), Still("a", {"wrist_l": [-5, 1, 5], "sword": [-6, 1, 5]}, 12)
+        for frames, one, two in ((slice(2, 4), "hip_l", "knee_l"), (slice(8, 9), "shoulder_r", "elbow_r")):
+            middle = (victim.joints[one][0] + victim.joints[two][0]) / 2
+            stabber.joints["sword"][frames] = middle
+            stabber.joints["wrist_l"][frames] = middle + [0, 0, 0.9 if two == "knee_l" else -0.9]
+        row = clearance(stabber, victim)["a_blade_to_b_m"]
+        self.assertEqual([(i["from"], i["to"], i["part"]) for i in row["inside"]], [(2, 3, "left thigh"), (8, 8, "right upper arm")])
+        self.assertEqual(row["least"], min(-i["deepest"] for i in row["inside"]))
 
     def test_meetings_may_be_listed_in_any_order(self):
         actors = [{"id": "red", "moves": ["slash", "thrust"]}, {"id": "blue", "moves": ["parry", "step-back", "step-back", "parry-low"]}]

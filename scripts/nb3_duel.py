@@ -25,7 +25,6 @@ BOUNCE = 0.03  # Seconds of its own swing that a stopped blade runs back.
 SWING = 600.0  # Degrees per second at which a blade is cutting rather than pushing.
 APART = 0.008  # Metres between the centre lines of two touching blades.
 LEAD = 0.12  # Half the seconds before a meeting from which the blades keep the sides they will meet on.
-GRAZE = 0.005  # Metres that a blade may be inside a body before a note is written.
 FADE = 0.1  # Half the seconds over which one meeting hands the blades over to the next.
 
 
@@ -99,13 +98,11 @@ def _notes(a, b, row, meetings, fps):
     for f in row["blades_pass_through_on_frames"]:
         yield f"the blades of {a} and {b} pass through each other on frame {f}. Let one of them step or swing clear"
     for one, two in ((a, b), (b, a)):
-        near = row[f"{one}_blade_to_{two}_m"]
-        if near["least"] > -GRAZE:
-            continue
-        hits = [m for m in meetings if {s[0] for s in m.sides} == {a, b} and abs(m.frame - near["frame"]) < 0.4 * fps]
-        cure = f'try another "along" for {hits[0].name}' if hits else "the two stand close, so give one of them a step-back"
-        yield (f"on frame {near['frame']} the blade of {one} is {-100 * near['least']:.0f} cm inside the {near['part']} "
-               f"of {two}: {cure}")
+        for near in row[f"{one}_blade_to_{two}_m"]["inside"]:
+            hits = [m for m in meetings if {s[0] for s in m.sides} == {a, b} and abs(m.frame - near["worst"]) < 0.4 * fps]
+            cure = f'try another "along" for {hits[0].name}' if hits else "the two stand close, so give one of them a step-back"
+            yield (f"on frame {near['worst']} the blade of {one} is {100 * near['deepest']:.0f} cm inside the {near['part']} "
+                   f"of {two}: {cure}")
 
 
 def _in_order(meetings, cast):

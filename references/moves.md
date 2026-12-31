@@ -69,7 +69,7 @@ Each row puts two marks on one frame and two blades on one point. Rows may stand
 | `miss_m` | Distance between the centre lines of the blades as drawn. 0.008 is edge on edge. More than `tolerance` (default 0.02) is an error. |
 | `steps_changed_m` | Travel added to or taken from steps, at most 0.25 for each step of an actor of scale 1. Above 0.4 in all it shows. Add an `advance` or `step-back`. |
 | `arm_moved_m`, `held_apart_m` | How far the hilts were moved at the hit, and around it to keep the blades from passing through each other. |
-| `between`, `notes` | Frames on which blades still pass through each other, and the closest any blade comes to the trunk, neck, arms and legs of the other actor. Notes say what to change. They never stop the scene. |
+| `between`, `notes` | Frames on which blades still pass through each other, and the closest any blade comes to the trunk, neck, arms and legs of the other actor. `inside` lists every stay of a blade in a body, `notes` say what to change. They never stop the scene. Between meetings a `step-back` costs nothing. Another `along` right at a meeting can make the arms jerk, so compare `smoothness`: a graze of one or two frames may be the better choice. |
 
 `"stop": false` lets a cut run on. `"along": [0.7, 0.4]` picks the crossing point on each blade from hilt to tip. `"blades": false` only matches the frames.
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import numpy as np
+from nb3_footing import runs
 
 PASS = 0.015  # Metres beyond which crossing blades count as having passed through each other.
+GRAZE = 0.005  # Metres that a blade may be inside a body before it is listed.
 # Bones that a blade should not touch, with half their thickness in metres at scale 1. The legs and
 # arms taper, so theirs is the slimmer end and a graze is not a cut.
 BODY = [("trunk", "pelvis", "chest", 0.14), ("neck", "chest", "head", 0.12)] + [
@@ -75,8 +77,14 @@ def clearance(p, q):
         for _, one, two, radius in BODY:
             gap, _, _ = between(who.joints["wrist_l"][:n], who.joints["sword"][:n], other.joints[one][:n], other.joints[two][:n])
             near.append(np.linalg.norm(gap, axis=1) - radius * size)
-        part, frame = np.unravel_index(np.argmin(near), np.shape(near))
+        near = np.array(near)
+        part, frame = np.unravel_index(np.argmin(near), near.shape)
+        inside = []
+        for first, last in runs(near.min(axis=0) < -GRAZE):
+            k, t = np.unravel_index(np.argmin(near[:, first : last + 1]), (len(BODY), last + 1 - first))
+            deepest = round(-float(near[k, first + t]), 3)
+            inside.append({"from": first, "to": last, "worst": first + int(t), "part": BODY[k][0], "deepest": deepest})
         out[f"{who.actor['id']}_blade_to_{other.actor['id']}_m"] = {
-            "least": round(float(near[part][frame]), 3), "frame": int(frame), "part": BODY[part][0],
+            "least": round(float(near[part, frame]), 3), "frame": int(frame), "part": BODY[part][0], "inside": inside,
         }
     return out

@@ -7,7 +7,7 @@
                "step-back", "guard"]},
     {"id": "blue", "sword": true, "color": "#447d9e", "trim": "#ffd277", "hair_color": "#ffead0",
      "moves": ["guard", "parry", "step-back", "parry", {"move": "step-back", "repeat": 2}, "parry-low",
-               "advance", "slash", "slash", "guard", "parry", {"move": "step-back", "repeat": 2}, "parry-low",
+               "advance", "slash", "slash", "step-back", "parry", {"move": "step-back", "repeat": 2}, "parry-low",
                "thrust", "step-back", "guard"]}
   ],
   "meet": [

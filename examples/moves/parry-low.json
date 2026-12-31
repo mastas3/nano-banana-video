@@ -1,0 +1,24 @@
+{
+  "name": "parry-low",
+  "about": "Sweeps a thrust outwards: the hand drops and the blade carries the point past the body.",
+  "fps": 60,
+  "frames": 46,
+  "entry": "guard-l",
+  "exit": "guard-l",
+  "core": [2, 29],
+  "marks": {"hit": 12},
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 45},
+    {"foot": "r", "from": 0, "to": 45}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 6, "root": [0.01, 0.785, 0], "lean": 11, "twist": -34, "arm_l": [-64, 12, -20, -40], "blade": 50, "blade_depth": -36},
+    {"f": 12, "root": [-0.06, 0.765, -0.02], "lean": 6, "twist": -22, "nod": 1, "arm_l": [-78, -4, -6, -14], "arm_r": [-152, -108, -14, 8], "blade": 60, "blade_depth": -10},
+    {"f": 18, "root": [-0.11, 0.745, -0.05], "lean": 4, "twist": -2, "nod": 1, "arm_l": [-84, -10, 8, 18], "arm_r": [-160, -116, -14, 8], "blade": 54, "blade_depth": 22},
+    {"f": 26, "root": [-0.06, 0.765, -0.03], "lean": 9, "twist": -16, "arm_l": [-72, 4, -4, -4], "arm_r": [-146, -88, -12, 12], "blade": 42, "blade_depth": 8},
+    {"f": 39, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 45, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

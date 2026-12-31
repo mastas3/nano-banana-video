@@ -1,0 +1,30 @@
+{
+  "name": "walk-start",
+  "about": "Lets the sword down and walks off with the rear foot.",
+  "fps": 60,
+  "frames": 51,
+  "entry": "guard-l",
+  "exit": "walk",
+  "core": [4, 45],
+  "mirror": "sword",
+  "link": true,
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 50},
+    {"foot": "r", "from": 0, "to": 14},
+    {"foot": "r", "from": 45, "to": 50}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 9, "root": [0.015, 0.8, 0.008], "lean": 10, "twist": -24, "arm_l": [-68, 4, -8, -16], "blade": 22},
+    {"f": 14, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0},
+    {"f": 19, "ankle_r": [-0.238, 0.168, -0.12], "foot_r": -40},
+    {"f": 20, "root": [0.1, 0.825, 0.018]},
+    {"f": 27, "ankle_r": [0.1, 0.2, -0.1], "foot_r": -40},
+    {"f": 28, "root": [0.235, 0.85, 0.016], "lean": 8, "twist": -10, "arm_l": [-82, -22, 0, -10], "arm_r": [-128, -80, -8, 10], "blade": -8},
+    {"f": 35, "ankle_r": [0.6, 0.13, -0.09], "foot_r": 0},
+    {"f": 36, "root": [0.4, 0.862, 0.01]},
+    {"f": 41, "ankle_r": [0.9, 0.105, -0.09], "foot_r": 17},
+    {"f": 45, "root": [0.585, 0.844, 0.0], "lean": 6.5, "twist": 4, "nod": 2, "ankle_r": [0.94, 0.075, -0.09], "foot_r": 0, "arm_l": [-82, -34, 6, -4], "arm_r": [-113, -83, -4, 8], "blade": -24, "blade_depth": 7},
+    {"f": 50, "root": [0.685, 0.843, -0.005], "lean": 6.5, "twist": 4, "nod": 2, "arm_l": [-82, -34, 6, -4], "arm_r": [-113, -83, -4, 8], "blade": -24, "blade_depth": 7}
+  ]
+}

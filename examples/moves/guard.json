@@ -1,0 +1,28 @@
+{
+  "name": "guard",
+  "about": "Idle guard. Weight between the feet, slow breath, blade alive.",
+  "fps": 60,
+  "frames": 120,
+  "entry": "guard-l",
+  "exit": "guard-l",
+  "cycle": true,
+  "travel": [0, 0],
+  "mirror": "sword",
+  "link": true,
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 119},
+    {"foot": "r", "from": 0, "to": 119}
+  ],
+  "keys": [
+    {"f": 0, "root": [0, 0.798, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 26, "nod": 4},
+    {"f": 30, "root": [0.012, 0.806, 0.004]},
+    {"f": 34, "lean": 7.6, "twist": -25.5},
+    {"f": 40, "arm_l": [-59, 18, -10, -18], "arm_r": [-138, -74, -10, 14], "blade": 39},
+    {"f": 66, "root": [0.004, 0.8, -0.003]},
+    {"f": 80, "nod": 2},
+    {"f": 92, "lean": 10, "twist": -29.5},
+    {"f": 94, "root": [-0.01, 0.791, -0.002]},
+    {"f": 98, "arm_l": [-64, 11, -10, -18], "arm_r": [-141, -80, -10, 14], "blade": 33.5}
+  ]
+}

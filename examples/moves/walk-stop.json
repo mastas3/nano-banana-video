@@ -1,0 +1,32 @@
+{
+  "name": "walk-stop",
+  "about": "One last step out of a walk while the sword comes up to guard.",
+  "fps": 60,
+  "frames": 56,
+  "entry": "walk",
+  "exit": "guard-l",
+  "core": [4, 42],
+  "mirror": "sword",
+  "link": true,
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 4},
+    {"foot": "l", "from": 35, "to": 55},
+    {"foot": "r", "from": 0, "to": 55}
+  ],
+  "keys": [
+    {"f": 0, "root": [0, 0.842, 0], "lean": 6.5, "twist": 4, "nod": 2, "ankle_l": [-0.35, 0.075, 0.09], "ankle_r": [0.29, 0.075, -0.09], "foot_l": 0, "foot_r": 0, "arm_l": [-82, -34, 6, -4], "arm_r": [-113, -83, -4, 8], "blade": -24, "blade_depth": 7},
+    {"f": 4, "ankle_l": [-0.35, 0.075, 0.09], "foot_l": 0},
+    {"f": 8, "ankle_l": [-0.284, 0.158, 0.09], "foot_l": -34},
+    {"f": 10, "root": [0.2, 0.855, -0.014]},
+    {"f": 12, "ankle_l": [-0.221, 0.185, 0.09], "foot_l": -56},
+    {"f": 18, "ankle_l": [0.14, 0.2, 0.09], "foot_l": -40},
+    {"f": 20, "root": [0.375, 0.86, -0.016], "lean": 5, "twist": -2, "arm_l": [-78, -16, 0, -8], "arm_r": [-104, -64, -6, 10], "blade": -14},
+    {"f": 25, "ankle_l": [0.6, 0.125, 0.1], "foot_l": 0},
+    {"f": 31, "ankle_l": [0.89, 0.1, 0.1], "foot_l": 14},
+    {"f": 32, "root": [0.535, 0.815, -0.004], "lean": 6},
+    {"f": 35, "ankle_l": [0.9099999999999999, 0.075, 0.1], "foot_l": 0},
+    {"f": 40, "root": [0.61, 0.785, 0], "lean": 10, "twist": -26, "arm_l": [-60, 16, -10, -18], "blade": 38},
+    {"f": 50, "root": [0.6, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 55, "root": [0.6, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

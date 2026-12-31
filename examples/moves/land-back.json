@@ -1,0 +1,28 @@
+{
+  "name": "land-back",
+  "about": "Lands a backward jump on the rear foot, slides the weight back and rises to guard.",
+  "fps": 60,
+  "frames": 54,
+  "entry": "air-back",
+  "exit": "guard-l",
+  "core": [3, 40],
+  "marks": {"touch": 10},
+  "mirror": "sword",
+  "answers": "land",
+  "link": true,
+  "contacts": [
+    {"foot": "r", "from": 10, "to": 53},
+    {"foot": "l", "from": 16, "to": 53}
+  ],
+  "keys": [
+    {"f": 0, "root": [0, 0.985, 0], "lean": 16, "twist": -24, "nod": 6, "ankle_l": [0.4, 0.3, 0.1], "ankle_r": [-0.4, 0.32, -0.12], "foot_l": 8, "foot_r": -28, "arm_l": [-34, 22, -10, -16], "arm_r": [-168, -128, -14, 8], "blade": 26, "blade_depth": -4},
+    {"f": 6, "ankle_l": [0.08, 0.27, 0.1], "ankle_r": [-0.74, 0.17, -0.12], "foot_l": 14, "foot_r": -22},
+    {"f": 10, "root": [-0.43, 0.865, 0], "lean": 14, "ankle_r": [-0.8800000000000001, 0.075, -0.12], "foot_r": 0, "arm_l": [-46, 18, -10, -16], "blade": 36},
+    {"f": 16, "ankle_l": [-0.26000000000000006, 0.075, 0.1], "foot_l": 0},
+    {"f": 18, "root": [-0.65, 0.7, 0], "lean": 22, "arm_l": [-74, -6, -10, -18], "blade": 16},
+    {"f": 25, "root": [-0.68, 0.655, 0], "lean": 27, "twist": -34, "nod": 10, "arm_l": [-80, -12, -10, -18], "arm_r": [-134, -74, -10, 14], "blade": 14},
+    {"f": 38, "root": [-0.58, 0.765, 0], "lean": 13},
+    {"f": 48, "root": [-0.56, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 53, "root": [-0.56, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

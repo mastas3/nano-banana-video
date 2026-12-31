@@ -1,0 +1,34 @@
+{
+  "name": "run-stop",
+  "about": "Three braking steps from a run into guard, weight thrown back, then settling.",
+  "fps": 60,
+  "frames": 66,
+  "entry": "run",
+  "exit": "guard-l",
+  "core": [3, 50],
+  "mirror": "sword",
+  "link": true,
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 13},
+    {"foot": "r", "from": 20, "to": 65},
+    {"foot": "l", "from": 36, "to": 65}
+  ],
+  "keys": [
+    {"f": 0, "root": [0, 0.815, 0], "lean": 16, "twist": -16, "nod": 9, "ankle_l": [0.3, 0.075, 0.07], "ankle_r": [-0.27, 0.53, -0.07], "foot_l": 0, "foot_r": -90, "arm_l": [-146, -112, 4, -6], "arm_r": [-52, 34, -6, 14], "blade": -169, "blade_depth": 8},
+    {"f": 3, "ankle_r": [0.0, 0.53, -0.07], "foot_r": -76},
+    {"f": 6, "root": [0.33, 0.775, 0], "lean": 10},
+    {"f": 9, "ankle_r": [0.66, 0.4, -0.08], "foot_r": -24},
+    {"f": 13, "root": [0.68, 0.81, 0], "lean": 0, "twist": 4, "nod": 2, "ankle_l": [0.3, 0.075, 0.07], "foot_l": 0, "arm_l": [-128, -88, 0, -10], "arm_r": [-96, -20, -8, 14], "blade": -128, "blade_depth": 16},
+    {"f": 15, "ankle_r": [1.08, 0.18, -0.1], "foot_r": 14},
+    {"f": 17, "ankle_l": [0.396, 0.174, 0.08], "foot_l": -45},
+    {"f": 20, "root": [0.95, 0.775, 0], "lean": -9, "twist": -10, "ankle_r": [1.18, 0.075, -0.12], "foot_r": 0, "arm_l": [-100, -44, -6, -14], "arm_r": [-70, 6, -8, 14], "blade": -60, "blade_depth": 18},
+    {"f": 23, "ankle_l": [0.86, 0.34, 0.09], "foot_l": -40},
+    {"f": 28, "root": [1.24, 0.725, 0], "lean": -6, "twist": -24, "arm_l": [-64, 4, -8, -18], "arm_r": [-86, -20, -10, 14], "blade": 8, "blade_depth": 4},
+    {"f": 30, "ankle_l": [1.58, 0.17, 0.1], "foot_l": 16},
+    {"f": 36, "ankle_l": [1.8, 0.075, 0.1], "foot_l": 0},
+    {"f": 38, "root": [1.49, 0.695, 0], "lean": 8, "twist": -34, "nod": 5, "arm_l": [-50, 26, -10, -18], "arm_r": [-130, -70, -10, 14], "blade": 44},
+    {"f": 45, "root": [1.53, 0.715, 0], "lean": 13},
+    {"f": 62, "root": [1.5, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 65, "root": [1.5, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

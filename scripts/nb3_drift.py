@@ -18,6 +18,7 @@ import nb3_drift_features as features
 from nb3_drift_sheet import contact_sheet, publish
 import nb3_drift_video as video
 from nb3_drift_review import Review, load_figure
+from nb3_outputs import same, separate
 
 # CUSUM in units of each series' noise scale: slack, alarm level, per-shot cap.
 SLACK, LIMIT, CAP = 1.0, 5.0, 3.0
@@ -178,12 +179,15 @@ def run(review_path, output=None, sheet=None, every=8, top=0, sheet_limit=24):
     if every < 1:
         raise ValueError("--sample-every must be at least 1 frame")
     review = Review(review_path)
-    outputs = [Path(p).resolve() for p in (output, sheet) if p]
-    cels = {p.resolve() for files in review.cels.values() for p in files}
-    for path in outputs:
-        inside = review.film and review.film.is_dir() and path.parent == review.film
-        if path in review.inputs | cels or inside or len(set(outputs)) != len(outputs):
-            raise ValueError("Choose output paths separate from every input: %s" % path)
+    outputs = {"--output": output, "--sheet": sheet}
+    cels = [p for files in review.cels.values() for p in files]
+    separate(outputs, {"an input": [*review.inputs, *cels]})
+    folder = review.film if review.film and review.film.is_dir() else None
+    for option, path in outputs.items():
+        # A picture saved beside the frames or cels would be read as one of them next time.
+        beside = [folder] + [p.parent for p in cels] * (option == "--sheet")
+        if path and any(f and same(Path(path).resolve().parent, f) for f in beside):
+            raise ValueError("%s %s is in a folder of frames or cels, choose another" % (option, path))
     records, unchecked, events, total = [], [], [], 0
     if review.film:
         records, unchecked, events, total = scan_film(review, every)
@@ -207,7 +211,7 @@ def run(review_path, output=None, sheet=None, every=8, top=0, sheet_limit=24):
     if review.film and not review.shots:
         unchecked.append({"shot": None, "character": None, "reason":
                           "no shots listed: only technical checks ran on the film"})
-    warnings = []
+    warnings = list(review.warnings)
     guessed = sum(1 for s in review.shots for w in s["characters"].values()
                   if w.get("box") and not (w.get("mask") or w.get("plate")))
     if review.film and guessed:

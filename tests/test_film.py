@@ -304,13 +304,12 @@ class FilmTest(Folder):
         np.testing.assert_array_equal(one, decoded(other))
         self.assertEqual(self.out.read_bytes(), other.read_bytes())
         # Every picture sits on its own frame period, through all the joins.
-        times = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                         "frame=best_effort_timestamp_time", "-of", "csv=p=0", str(self.out)], text=True)
-        times = [float(t.strip(",")) for t in times.split()]
+        def probe(entries):
+            return subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                            entries, "-of", "csv=p=0", str(self.out)], text=True).split()
+        times = [float(t.strip(",")) for t in probe("frame=best_effort_timestamp_time")]
         np.testing.assert_allclose(times, np.arange(102) / FPS, atol=1e-5)
-        rate = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                        "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", str(self.out)], text=True)
-        self.assertEqual(rate.strip(), "24/1,24/1")
+        self.assertEqual(probe("stream=r_frame_rate,avg_frame_rate"), ["24/1,24/1"])
 
     def test_pictures_match_the_single_shot_commands(self):
         frames = decoded(self.out).astype(int)
@@ -353,6 +352,20 @@ class FilmTest(Folder):
         done = self.render()
         self.assertEqual((done["simulated"], done["frames"]), (0, 120))
         self.assertEqual(len(decoded(self.out)), 120)
+
+    def test_angles_share_a_performance_with_or_without_take(self):
+        self.doc["shots"][2] = {"id": "low", "kind": "body", "plan": "fight.json", "start": "strike.end",
+                                "offset": 32, "set": {"camera_yaw": 40}}
+        self.save()
+        self.assertEqual(self.stale(), {})
+        # A replay goes back to frame 0 of the take, and its cues keep their first meaning.
+        self.doc["shots"][3] = {"id": "card", "take": "wide", "start": "tail.start", "offset": 0}
+        self.save()
+        shot = read_film(self.film).shots[3]
+        self.assertEqual((shot.offset, shot.zero), (0, 28))
+        self.assertEqual(self.render()["simulated"], 0)
+        frames = decoded(self.out).astype(int)
+        self.assertLess(np.abs(frames[84:102] - frames[28:46]).mean(), 1)
 
     def test_a_cue_used_inside_a_plan_is_named(self):
         plan = json.loads((self.base / "card.json").read_text())
@@ -398,7 +411,8 @@ class FilmTest(Folder):
 
     def test_killed_run_keeps_whole_parts_and_resumes(self):
         plan = {"width": 640, "height": 360, "fps": FPS, "frames": 600, "layers": [
-            {"id": f"n{i}", "image": "sky.png", "keys": [{"f": 0, "x": 0, "scale": 3, "angle": i}, {"f": 599, "x": 640}]}
+            {"id": f"n{i}", "image": "sky.png",
+             "keys": [{"f": 0, "x": 0, "scale": 3, "angle": i}, {"f": 599, "x": 640}]}
             for i in range(6)]}
         self.put("long.json", plan)
         doc = {"width": 640, "height": 360, "fps": FPS, "frames": 600,

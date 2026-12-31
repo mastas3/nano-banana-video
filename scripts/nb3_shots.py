@@ -56,7 +56,10 @@ def near(keys, start, stop):
 def named_files(value, base):
     """Every string in a plan that names an existing file, as authored."""
     if isinstance(value, str):
-        return {value} if value and (base / value).is_file() else set()
+        with contextlib.suppress(OSError, ValueError):  # A long note is not a file name.
+            if value and (base / value).is_file():
+                return {value}
+        return set()
     rows = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
     return set().union(*(named_files(v, base) for v in rows))
 

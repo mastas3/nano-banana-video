@@ -5,6 +5,14 @@ from __future__ import annotations
 import numpy as np
 
 PASS = 0.015  # Metres beyond which crossing blades count as having passed through each other.
+# Bones that a blade should not touch, with half their thickness in metres at scale 1. The legs and
+# arms taper, so theirs is the slimmer end and a graze is not a cut.
+BODY = [("trunk", "pelvis", "chest", 0.14), ("neck", "chest", "head", 0.12)] + [
+    (f"{side} {name}", a + s, b + s, radius)
+    for side, s in (("left", "_l"), ("right", "_r"))
+    for name, a, b, radius in (("upper arm", "shoulder", "elbow", 0.055), ("forearm", "elbow", "wrist", 0.045),
+                               ("thigh", "hip", "knee", 0.075), ("shin", "knee", "ankle", 0.05))
+]
 
 
 def blade(p, frame, along=None, joints=None):
@@ -63,10 +71,12 @@ def clearance(p, q):
             side = np.sign(depth[t])
     out = {"blades_pass_through_on_frames": through}
     for name, who, other in (("a", p, q), ("b", q, p)):
-        near = []
-        for one, two, radius in (("pelvis", "chest", 0.14), ("chest", "head", 0.12)):
+        near, size = [], float(other.actor.get("scale", 1))
+        for _, one, two, radius in BODY:
             gap, _, _ = between(who.joints["wrist_l"][:n], who.joints["sword"][:n], other.joints[one][:n], other.joints[two][:n])
-            near.append(np.linalg.norm(gap, axis=1) - radius * float(other.actor.get("scale", 1)))
-        near = np.min(near, axis=0)
-        out[f"{who.actor['id']}_blade_to_{other.actor['id']}_m"] = {"least": round(float(near.min()), 3), "frame": int(near.argmin())}
+            near.append(np.linalg.norm(gap, axis=1) - radius * size)
+        part, frame = np.unravel_index(np.argmin(near), np.shape(near))
+        out[f"{who.actor['id']}_blade_to_{other.actor['id']}_m"] = {
+            "least": round(float(near[part][frame]), 3), "frame": int(frame), "part": BODY[part][0],
+        }
     return out

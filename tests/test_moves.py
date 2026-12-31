@@ -241,6 +241,88 @@ class MovesTest(unittest.TestCase):
             between_them = report["meetings"]["between"]["blue and red"]  # Guards that touch before the first cut count too.
             self.assertEqual(between_them["blades_pass_through_on_frames"], [])
 
+    def test_feet_leave_the_ground_only_in_leaps_and_runs(self):
+        """A guard that is left between two film frames of its seam once gave both feet a hop."""
+        entries = [
+            "guard", "slash", {"move": "guard", "seconds": 0.73}, "step-back", "guard", {"move": "walk", "travel": 2.5}, "guard",
+            "leap-back", "land", "guard", "knee", {"move": "run", "travel": 6}, "guard", "thrust",
+        ]
+        for fps in (24, 25, 30, 60):
+            for seed in ({}, {"seed": 1}):
+                a = expand(solo(entries, fps=fps, **seed))[1]["actors"]["a"]
+                self.assertGreater(len(a["dynamics"]["flights"]), 3)
+                for flight in a["dynamics"]["flights"]:
+                    middle = (flight["from"] + flight["to"]) / 2
+                    owners = {m["move"].split()[0].split("-")[0] for m in a["moves"] if m["from"] <= middle <= m["to"]}
+                    self.assertTrue(owners & {"leap", "run", "land"}, (fps, seed, flight["from"], owners))
+
+    def test_toes_stay_above_the_floor(self):
+        for name in ("leap-back", "leap", "knee", "slash", "step-back"):
+            for scale in (1, 1.4):
+                after = ["land"] if name.startswith("leap") else []
+                plan, _ = expand(solo(["guard", name, *after, "guard"], actor={"scale": scale}))
+                joints = rig(plan["actors"][0], plan["frames"])
+                self.assertGreater(min(joints["toe_l"][:, 1].min(), joints["toe_r"][:, 1].min()), -0.01 * scale, name)
+
+    def test_blades_are_checked_against_arms_and_legs(self):
+        from nb3_blades import clearance
+
+        class Still:
+            def __init__(self, name, blade, frames=5):
+                q = controls([{"f": 0}], frames)
+                self.joints = {k: np.repeat(v[None], frames, axis=0) for k, v in pose(q[0])[0].items()}
+                self.joints.update({k: np.repeat(np.array(v, float)[None], frames, axis=0) for k, v in blade.items()})
+                self.actor = {"id": name}
+
+        far = {"wrist_l": [5, 1, 5], "sword": [6, 1, 5]}
+        victim = Still("b", far)
+        for part, bones in (("left thigh", ("hip_l", "knee_l")), ("right shin", ("knee_r", "ankle_r")),
+                            ("right upper arm", ("shoulder_r", "elbow_r")), ("right forearm", ("elbow_r", "wrist_r"))):
+            middle = sum(victim.joints[b][0] for b in bones) / 2
+            reach = np.array([0, 0, 0.6 if "left" in part else -0.6])  # A stab from the outside.
+            row = clearance(Still("a", {"wrist_l": middle + 1.5 * reach, "sword": middle}), victim)["a_blade_to_b_m"]
+            self.assertLess(row["least"], 0)
+            self.assertEqual(row["part"], part)
+
+    def test_meetings_may_be_listed_in_any_order(self):
+        actors = [{"id": "red", "moves": ["slash", "thrust"]}, {"id": "blue", "moves": ["parry", "step-back", "step-back", "parry-low"]}]
+        rows = [{"a": "red.slash.hit", "b": "blue.parry.hit"}, {"a": "red.thrust.hit", "b": "blue.parry-low.hit"}]
+        one, other = (expand({"fps": 30, "actors": actors, "meet": meet}) for meet in (rows, rows[::-1]))
+        self.assertEqual(json.dumps(one[0]), json.dumps(other[0]))
+        crossed = [{"a": "red.slash.hit", "b": "blue.parry-low.hit"}, {"a": "red.thrust.hit", "b": "blue.parry.hit"}]
+        with self.assertRaisesRegex(ValueError, "red plays slash before thrust.*blue plays parry before parry-low"):
+            expand({"actors": actors, "meet": crossed})
+
+    def test_a_duel_of_giants(self):
+        doc = {"fps": 30, "actors": [
+            {"id": "red", "scale": 2, "moves": ["guard", "thrust", "parry", "guard"]},
+            {"id": "blue", "scale": 2, "moves": ["parry-low", "advance", "slash", "guard"]},
+        ], "meet": [{"a": "red.thrust.hit", "b": "blue.parry-low.hit"}, {"a": "blue.slash.hit", "b": "red.parry.hit"}]}
+        _, report = expand(doc)
+        contacts = report["meetings"]["contacts"]
+        self.assertLess(max(c["miss_m"] for c in contacts), 0.012)
+        self.assertGreater(contacts[1]["steps_changed_m"], 0.75)  # More than three steps of a small actor.
+
+    def test_short_lists_name_the_field(self):
+        meet = {"a": "red.slash.hit", "b": "blue.parry.hit"}
+        pair = {"actors": [{"id": "red", "moves": ["slash"]}, {"id": "blue", "moves": ["parry"]}]}
+        for doc, words in [
+            (solo(["guard"], actor={"start": {"at": [1]}}), r"start\.at .* got \[1\]"),
+            (solo(["guard"], actor={"start": {"at": 3}}), r"start\.at .* got 3"),
+            (solo(["guard"], actor={"start": [1, 2]}), "start takes"),
+            (solo([{"move": "walk", "to": [1]}]), "to is a world position"),
+            ({**pair, "meet": [{**meet, "along": [0.7]}]}, r"along .* got \[0\.7\]"),
+            ({**pair, "meet": [{**meet, "along": 0.7}]}, r"along .* got 0\.7"),
+        ]:
+            with self.assertRaisesRegex(ValueError, words):
+                expand(doc)
+        for change, words in [
+            ({"core": [3]}, r"core .* got \[3\]"), ({"cycle": True, "travel": [1]}, r"travel .* got \[1\]"),
+            ({"contacts": [{"foot": "l", "from": 0, "to": 9, "at": [1, 2]}]}, r"contact at .* got \[1, 2\]"),
+        ]:
+            with self.assertRaisesRegex(ValueError, "move bad: .*" + words):
+                Move({**TINY, **change, "name": "bad"})
+
     def test_meetings_that_cannot_happen(self):
         def pair(red, blue, *meet, **more):
             return {"actors": [{"id": "red", "moves": red, **more}, {"id": "blue", "moves": blue}], "meet": list(meet)}

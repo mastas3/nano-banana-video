@@ -7,7 +7,7 @@ import math
 import numpy as np
 from nb3_beats import TooEarly, beats
 from nb3_body import DEFAULT
-from nb3_clip import CHANNELS, figure
+from nb3_clip import CHANNELS, figure, pair
 from nb3_dynamics import correct
 from nb3_motion import integer
 from nb3_sequence import Plan, named, unroll
@@ -19,10 +19,10 @@ class Performer:
 
     def __init__(self, library, actor, fps, rest="guard", seed=None, vary=1.0):
         start = actor.get("start", {})
-        if set(start) - {"at", "heading"}:
-            raise ValueError(f"{actor['id']}: start takes at [x, z] and heading")
+        if not isinstance(start, dict) or set(start) - {"at", "heading"}:
+            raise ValueError(f"start takes at [x, z] and heading, got {start!r}")
         self.library, self.actor, self.fps, self.rest = library, actor, fps, rest
-        self.at, self.heading = list(start.get("at", [0, 0])), start.get("heading", 0)
+        self.at, self.heading = pair(start.get("at", [0, 0]), "start.at"), start.get("heading", 0)
         self.items = unroll(library, actor["moves"])
         self.fixed = {f"{i['name']}.{m}": integer(f) for i in self.items for m, f in i.get("at", {}).items()}
         self.length, self.nudges, self.touch, self.hits = None, {}, [], []

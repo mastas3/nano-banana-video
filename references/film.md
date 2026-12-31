@@ -83,12 +83,16 @@ Paths are relative to the file that contains them. The film gives its size and f
 | `start` | A frame, or a cue with an optional shift such as `"strike.start-20"`. Shots fill the film in order. Each one ends where the next starts and the last one ends with the film. |
 | `offset` | The first frame of the plan that the shot shows. The default is 0. |
 | `take` | The id of an earlier shot. This shot continues the same performance from another angle without a jump in time. Add an `offset` to replay it from another frame. |
-| `set` | Top-level fields of the plan to replace, for example the camera. |
+| `set` | Top-level fields of the plan to replace, for example `camera_yaw`. To frame a shot by hand while the plan has an automatic camera, set `"camera": null` together with `origin` and `pixels_per_metre`. |
 | `end` | Optional check. The film is refused if the shot does not end there. |
 
 A film without a `timeline` needs `frames`, its length. `audio` is one finished mix that starts with the film. It is cut or padded with silence to the length of the picture.
 
 **Cues inside a plan.** Write `"@strike.start+4"` wherever a plan expects a frame number, for example in `f`, `in`, `out` or `frames`. It becomes the plan's own frame number. Shots of one `take` read cues in the same way, so a replay does not shift them. A section length is a duration and cannot be a cue.
+
+**Fights written as moves** read the same cues. Name the film in the moves file, see [moves.md](moves.md). When a cue moves, the film refuses the old fight and tells you to expand it again.
+
+**Drawn characters.** After a render the command lists the frames on which an actor needs another drawing. See [drawings.md](drawings.md).
 
 **Mistakes** are reported before anything is drawn when that is possible, with the shot's id. Examples are an overlap, a shot longer than its plan, an unknown cue and a cue that falls before the plan begins.
 
@@ -96,12 +100,12 @@ A film without a `timeline` needs `frames`, its length. `audio` is one finished 
 
 | Command | Result |
 |---|---|
-| `nb3_film.py film.json -o film.mp4` | Draw what is missing, then write the film. |
+| `nb3_video.py film film.json -o film.mp4` | Draw what is missing, then write the film. |
 | `... --status` | List the shots and what is stale. Draws nothing. |
 | `... --only low -o low.mp4` | Work on one shot and write it with its own stretch of the sound. Without `-o` it only fills the cache. |
 | `... --workers 2` | Number of drawing processes. The default is 4, or fewer on a small machine. The film is the same for any number. Expect about 0.3 GB for each at 960x540 and 0.7 GB at 1080p. |
-| `... --clean` | Delete cached parts that no film uses any more. |
-| `... --cache folder` | Use another cache folder. Several films can share one. |
+| `... --clean` | Delete cached parts that no film uses any more. Parts of a stopped render are kept. |
+| `... --cache folder` | Use another cache folder. Several films can share one. It has to be new, empty or a cache already, any other folder is refused. |
 
 ## What the cache does
 

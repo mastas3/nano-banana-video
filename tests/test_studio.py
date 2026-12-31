@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import nb3_film  # noqa: E402
+import nb3_moves  # noqa: E402
 import nb3_stage as stage  # noqa: E402
 
 CLI = [sys.executable, str(ROOT / "scripts" / "nb3_video.py")]
@@ -44,6 +45,14 @@ def pixels(movie, first=0, count=None):
         ["ffmpeg", "-nostdin", "-v", "error", "-i", str(movie), "-vf", cut, "-fps_mode", "passthrough",
          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
     return hashlib.sha256(data).hexdigest(), len(data) // (320 * 180 * 3)
+
+
+def difference(a, b, frame):
+    """Mean difference per channel of one frame of two movies."""
+    out = [subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(m), "-vf", f"select='eq(n,{frame})'",
+                           "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                          check=True, capture_output=True).stdout for m in (a, b)]
+    return np.abs(np.subtract(*(np.frombuffer(o, np.uint8).astype(int) for o in out))).mean()
 
 
 class Studio(unittest.TestCase):
@@ -221,6 +230,63 @@ class Studio(unittest.TestCase):
         made = nb3_film.render(film, self.dir / "fight.mp4", workers=2)
         self.assertEqual(made["simulated"], 1)
         self.assertEqual(pixels(self.dir / "fight.mp4")[1], frames)
+
+    def test_blows_follow_the_cues_or_the_film_says_so(self):
+        def cues(seconds):
+            self.save("cues.json", {"cues": [{"id": "bell", "seconds": seconds}, {"id": "clash", "seconds": 1.5}],
+                                    "rules": [{"from": "bell.end", "to": "clash.start", "min": 1.6, "max": 1.6}]})
+
+        cues(0.4)
+        shots = [{"id": "wide", "kind": "body", "plan": "body.json", "start": 0},
+                 {"id": "close", "take": "wide", "start": "clash.start-6", "set": {"camera_yaw": -30}}]
+        film = self.save("film.json", {"width": 320, "height": 180, "fps": 30, "timeline": "cues.json", "shots": shots})
+        fight = {"width": 320, "height": 180, "fps": 30, "timeline": "film.json", "frames": "@film.end",
+                 "actors": [{"id": "red", "sword": True, "moves": ["guard", "slash", "guard"]},
+                            {"id": "blue", "sword": True, "moves": ["guard", "parry", "guard"]}],
+                 "meet": [{"a": "red.slash.hit", "b": "blue.parry.hit", "at": "@clash.start"}]}
+        plan, report = nb3_moves.expand(fight, self.dir)
+        self.save("body.json", plan)
+        self.assertEqual(report["meetings"]["contacts"][0]["frame"], 60)
+        self.assertEqual(plan["cues"], {"@clash.start": 60})
+        self.assertEqual(nb3_film.render(film, workers=2)["frames"], 105)
+        cues(0.7)
+        with self.assertRaisesRegex(ValueError, "@clash.start on frame 60, which is now frame 69.*moves expand"):
+            nb3_film.render(film, workers=2)
+        self.save("body.json", nb3_moves.expand(fight, self.dir)[0])
+        self.assertEqual(nb3_film.render(film, workers=2)["frames"], 114)
+        del fight["timeline"]
+        with self.assertRaisesRegex(ValueError, 'frames: .*"timeline"'):
+            nb3_moves.expand(fight, self.dir)
+
+    def test_framing_by_hand_needs_the_automatic_camera_off(self):
+        def film(**fields):
+            self.save("hop.json", hop(camera="auto"))
+            shots = [{"id": "wide", "kind": "body", "plan": "hop.json", "start": 0},
+                     {"id": "near", "take": "wide", "start": 40, "set": fields}]
+            return self.save("film.json", {"width": 320, "height": 180, "fps": 60, "frames": 72, "shots": shots})
+
+        close = {"origin": [100, 300], "pixels_per_metre": 160}
+        with self.assertRaisesRegex(ValueError, '"near".*origin.*"camera": null'):
+            nb3_film.render(film(**close), workers=1)
+        nb3_film.render(film(**close, camera=None), self.dir / "film.mp4", workers=1)
+        by_hand = hop(**close)
+        subprocess.run([*CLI, "body", str(self.save("hand.json", by_hand)), "-o", str(self.dir / "hand.mp4")],
+                       check=True, capture_output=True)
+        self.assertLess(difference(self.dir / "film.mp4", self.dir / "hand.mp4", 50), 1.5)
+        with self.assertRaisesRegex(ValueError, "camera_yaaw.*camera_yaw"):
+            nb3_film.render(film(camera_yaaw=-40), workers=1)
+
+    def test_moves_that_were_not_expanded_are_explained(self):
+        plan = self.save("fight.json", {"width": 320, "height": 180, "fps": 60, "frames": 72,
+                                        "actors": [{"id": "red", "moves": ["guard"]}]})
+        done = subprocess.run([*CLI, "body", str(plan), "-o", str(self.dir / "a.mp4")], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertRegex(done.stderr, "^body: red .*moves expand")
+        shots = [{"id": "wide", "kind": "body", "plan": "fight.json", "start": 0}]
+        film = self.save("film.json", {"width": 320, "height": 180, "fps": 60, "frames": 72, "shots": shots})
+        with self.assertRaisesRegex(ValueError, '"wide": red .*moves expand'):
+            nb3_film.status(nb3_film.read_film(film), nb3_film.Cache(self.dir / "c"))
 
 
 if __name__ == "__main__":

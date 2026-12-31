@@ -22,6 +22,8 @@ The defaults need no tuning. To direct the shot, add a `camera` object to the sc
 }
 ```
 
+**A close-up by hand.** In a film, give the shot `"set": {"camera": null, "origin": [300, 640], "pixels_per_metre": 420}`. With the automatic camera on, `origin` and `pixels_per_metre` change nothing, so a film refuses them. Or keep the camera and let it cut people off: `{"camera": {"zoom": [null, 0.8], "relax": true}}`.
+
 ## Directions
 
 | Option | Meaning |

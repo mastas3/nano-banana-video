@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import nb3_stage
-from nb3_cache import Cache, changes
+from nb3_cache import Cache, changes, same_file
 from nb3_crew import run
 from nb3_reel import join
 from nb3_shotlist import PLAN_ERRORS, plain, read_film
@@ -38,7 +38,7 @@ def reasons(shot, old):
 
 def status(film, cache):
     """List every shot with how many of its parts are ready, and why the others are not."""
-    past, rows = cache.remember(film.path.stem).get("shots", {}), []
+    past, rows = cache.remember(film.path).get("shots", {}), []
     for shot in film.shots:
         states = [cache.look(key)[0] for *_, key in shot.parts]
         why = []
@@ -96,6 +96,17 @@ def draw_missing(film, chosen, cache, room, workers, say):
     return len(baking), len(todo)
 
 
+def wanted(shot, store):
+    """One line for each actor whose drawings do not fit some frames of a finished shot."""
+    asks = {}
+    for *_, key in shot.parts:
+        for name, rows in store.look(key)[2].get("asks", {}).items():
+            asks.setdefault(name, []).extend(rows)
+    for name, rows in asks.items():
+        spans = ", ".join(f"{r['from']}-{r['to']}" for r in rows[:4]) + (", ..." if len(rows) > 4 else "")
+        yield f"{shot.id}: {name} needs another drawing on plan frames {spans} ({rows[0]['ask']})"
+
+
 def render(plan, output=None, *, only=None, workers=WORKERS, cache=None, say=lambda text: None):
     """Bring a film up to date and write it to output. Returns what was drawn and what was reused.
 
@@ -111,8 +122,14 @@ def render(plan, output=None, *, only=None, workers=WORKERS, cache=None, say=lam
     store = Cache(cache or film.path.parent / ".film-cache")
     if output is not None:
         output = Path(output).resolve()
-        if output in film.inputs or store.root.resolve() in output.parents:
+        if any(same_file(output, f) for f in film.inputs) or any(same_file(store.root, p) for p in output.parents):
             raise ValueError(f"{output.name} is an input or inside the cache, choose another output")
+        if output.is_dir():
+            raise ValueError(f"{output} is a folder, give the output a file name")
+    past = store.remember(film.path)
+    keys = {k for s in film.shots for k in [s.tracks, *(key for *_, key in s.parts)] if k}
+    # From here on --clean leaves these parts alone, even if this run is stopped.
+    store.remember(film.path, {**past, "keys": sorted(keys.union(past.get("keys", [])))})
     with store.workspace() as tmp:
         baked, drawn = draw_missing(film, chosen, store, Path(tmp), workers, say)
         if output is not None:
@@ -123,11 +140,12 @@ def render(plan, output=None, *, only=None, workers=WORKERS, cache=None, say=lam
                                  f"others, delete {store.root} and run again")
             join([(file, meta["frames"]) for file, meta in ready], output, film.fps, tmp, film.audio,
                  chosen[0].start)
-    past = store.remember(film.path.stem)
     facts = {**past.get("shots", {}), **{s.id: s.facts for s in chosen}}
-    keys = {k for s in film.shots for k in [s.tracks, *(key for *_, key in s.parts)] if k}
-    store.remember(film.path.stem, {"shots": {s.id: facts[s.id] for s in film.shots if s.id in facts},
+    store.remember(film.path, {"shots": {s.id: facts[s.id] for s in film.shots if s.id in facts},
                                     "keys": sorted(keys)})
+    for shot in chosen:
+        for text in wanted(shot, store):
+            say(text)
     total = sum(len(s.parts) for s in chosen)
     return {"frames": sum(s.length for s in chosen), "fps": film.fps, "shots": len(chosen),
             "parts": total, "drawn": drawn, "reused": total - drawn, "simulated": baked}

@@ -1446,12 +1446,24 @@ def cmd_caption(args: argparse.Namespace) -> None:
         print(f"FFmpeg caption mux error:\n{vid_out} is the input; choose another output.", file=sys.stderr)
         sys.exit(1)
 
+    # Sound that is longer than the picture is cut. Sound that is shorter must not cut the picture.
+    ends = {}
+    for kind in ("v", "a"):
+        found = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", f"{kind}:0", "-show_entries", "stream=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(vid_in)], capture_output=True, text=True)
+        try:
+            ends[kind] = float(found.stdout.split()[0])
+        except (IndexError, ValueError):
+            ends[kind] = 0.0
+    cut = ["-shortest"] if ends["a"] >= ends["v"] > 0 else []
+
     # Re-encode video and copy original audio stream if present
     mux_args = [
         "-i", str(vid_in),
         "-map", "0:v:0", "-map", "1:a?",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-        "-c:a", "copy", "-shortest", "-movflags", "+faststart",
+        "-c:a", "copy", *cut, "-movflags", "+faststart",
     ]
     with FrameWriter(vid_out, f"{fps:.6f}", mux_args, label="FFmpeg caption mux error") as writer:
         for idx, im in enumerate(decode_frames(vid_in)):
@@ -1817,9 +1829,22 @@ def cmd_spatial(args: argparse.Namespace) -> None:
     command(args)
 
 
+def _plain(name, run):
+    """Turn mistakes in a scene into one readable line."""
+
+    def call(args: argparse.Namespace) -> None:
+        try:
+            run(args)
+        except KeyError as err:
+            raise SystemExit(f"{name}: missing field {err}") from err
+        except (ValueError, TypeError, OSError) as err:
+            raise SystemExit(f"{name}: {err}") from err
+    return call
+
+
 def cmd_body(args: argparse.Namespace) -> None:
     from nb3_stage import command
-    command(args)
+    _plain("body", command)(args)
 
 
 def cmd_motion(args: argparse.Namespace) -> None:
@@ -1834,16 +1859,6 @@ STUDIO = ("timeline", "film", "dynamics", "camera", "poses", "drawn", "drift", "
 def _add_studio(sub) -> None:
     """Register the studio commands. Without NumPy they say so, and the rest keeps working."""
 
-    def plain(name, run):
-        def call(args: argparse.Namespace) -> None:
-            try:
-                run(args)
-            except KeyError as err:
-                raise SystemExit(f"{name}: missing field {err}") from err
-            except (ValueError, TypeError, OSError) as err:
-                raise SystemExit(f"{name}: {err}") from err
-        return call
-
     def absent(name):
         def call(_args: argparse.Namespace) -> None:
             raise SystemExit(f"{name} requires numpy. Install: pip install numpy")
@@ -1856,7 +1871,7 @@ def _add_studio(sub) -> None:
             p.set_defaults(func=absent(name))
             continue
         p = importlib.import_module(f"nb3_{name}").add_parser(sub)
-        p.set_defaults(func=plain(name, p.get_default("func")))
+        p.set_defaults(func=_plain(name, p.get_default("func")))
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from pathlib import Path
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 import nb3_motion as motion
 import nb3_shots as shots
+import nb3_stage as stage
 import nb3_timeline as timeline
 from nb3_cache import Hashes, digest, engine
 
@@ -81,10 +83,23 @@ def tile(rows, events, length):
     return out
 
 
+def check_set(kind, plan, own, merged):
+    """Refuse fields that would change nothing: a misspelled name, or a view the camera overrules."""
+    known = {"fps", "frames", "actors"} | shots.VIEW if kind == "body" else shots.MOTION
+    for name in own:
+        if name not in known and name not in plan:
+            near = difflib.get_close_matches(name, known, 1)
+            raise ValueError(f'set: unknown field "{name}"' + (f', did you mean "{near[0]}"?' if near else ""))
+    fixed = [name for name in ("origin", "pixels_per_metre") if name in own]
+    if kind == "body" and fixed and {**plan, **merged}.get("camera") is not None:
+        raise ValueError(f'set: {" and ".join(fixed)} would change nothing, because the automatic camera frames '
+                         'this shot. Add "camera": null to frame it by hand')
+
+
 def read_shot(row, start, length, film, earlier):
     """Resolve one shot to plan frames and name each of its parts by content."""
     size, fps, folder, events, hashes = film.size, film.fps, film.path.parent, film.events, film.hashes
-    lead = None
+    lead, own = None, row.get("set", {})
     if "take" in row:
         if row["take"] not in earlier:
             raise ValueError(f'take: there is no earlier shot "{row["take"]}"')
@@ -117,11 +132,19 @@ def read_shot(row, start, length, film, earlier):
         plan, base = read_json(source, "plan"), source.parent
         if not isinstance(plan, dict) or not isinstance(row.get("set", {}), dict):
             raise ValueError("a plan and its set are JSON objects")
+        check_set(kind, plan, own, row.get("set", {}))
+        made = plan.pop("cues", {})
         plan = localize({**plan, **row.get("set", {})}, events, zero, cues)
+        now = {cue: timeline.frame_at(cue[1:], events) - zero for cue in made}
+        late = [f"{cue} on frame {f}, which is now frame {now[cue]}" for cue, f in made.items() if now[cue] != f]
+        if late:
+            raise ValueError(f"{source.name} was made with {' and '.join(late)}. "
+                             "Run moves expand on its moves file again")
         for name, value in (("width", size[0]), ("height", size[1]), ("fps", fps)):
             if plan.setdefault(name, value) != value:
                 raise ValueError(f"{source.name} has {name} {plan[name]}, but the film has {value}")
         if kind == "body":
+            stage.check_keys(plan)
             total = motion.integer(plan["frames"], 1)
         else:
             _, _, total, _, tracks, _ = motion.parse_plan(plan, base, kind)
@@ -135,13 +158,13 @@ def read_shot(row, start, length, film, earlier):
     for a, b in shots.split(offset, offset + length, grid):
         seen = shots.view(kind, plan, base, a, b, hashes, tracks, [offset, offset + length - 1])
         parts.append((a, b, digest([kind, style, code, [a, b], seen])))
-    stage = None
+    tracked = None
     if kind == "body":
-        stage = digest(["tracks", code, shots.performance(plan, base, hashes)])
+        tracked = digest(["tracks", code, shots.performance(plan, base, hashes)])
     names = sorted(shots.named_files(plan, base))
     return SimpleNamespace(
         id=row["id"], kind=kind, row=row, start=start, length=length, offset=offset, zero=zero,
-        plan=plan, base=base, cues=cues, parts=parts, tracks=stage,
+        plan=plan, base=base, cues=cues, parts=parts, tracks=tracked,
         inputs=[source, *((base / n).resolve() for n in names)],
         facts={"kind": kind, "format": style, "engine": code, "plan": plan, "first frame": offset,
                "length": length, "files": {n: hashes((base / n).resolve()) for n in names}})
@@ -160,7 +183,9 @@ def read_film(path):
     inputs, events, length = [path], {"film.start": 0}, doc.get("frames")
     if "timeline" in doc:
         cues, base = doc["timeline"], path.parent
-        if not isinstance(cues, dict):
+        if not isinstance(cues, (dict, str)):
+            raise ValueError(f"film: timeline must be an object or a file name, got {cues!r}")
+        if isinstance(cues, str):
             file = (base / cues).resolve()
             inputs.append(file)
             cues, base = read_json(file, "timeline"), file.parent
@@ -184,6 +209,8 @@ def read_film(path):
                            engines={k: {**engine(m), "nb3_shots.py": Path(shots.__file__).resolve()}
                                     for k, m in shots.ENGINES.items()})
     if "audio" in doc:
+        if not isinstance(doc["audio"], str):
+            raise ValueError(f"film: audio must be a file name, got {doc['audio']!r}")
         film.audio = (path.parent / doc["audio"]).resolve()
         if not film.audio.is_file():
             raise ValueError(f"film: missing audio file {doc['audio']}")

@@ -25,7 +25,6 @@ Turn **Nano Banana 3** (`gemini-nano-banana-3`) into a deterministic, flicker-co
 | **6. Continuous action** (`continuous`) | A gesture or walk that extends across several story beats | Reuse drawings throughout the shot | One clock across named sections |
 | **7. Mixed footage** (`hybrid`) | Local movie layers under, over or between drawings | Reuse approved footage | FFmpeg plus the same motion engine |
 | **8. Full body (`body`)** | A planted stance, sword swing, airborne counter or fabric settling after a stop | Optional plate and profile PNGs | 3D joints, hair, cloth panels, MP4 preview and NPZ export |
-
 | **9. Long film (`film`)** | Several shots, minutes of footage, cues tied to voice or sound | Whatever its shots need | Cached shots from modes 5–8, drawn in parallel and joined exactly |
 
 ### Long and complex work
@@ -36,9 +35,9 @@ Anything beyond one continuous take is a **film file**: a list of shots, each po
 |---|---|---|
 | Many shots, quick re-renders after an edit | `film` (add `--status` to see what will be drawn) | `references/film.md` |
 | Timing such as "the strike lands 0.2 s after the word" | `timeline`, or a `timeline` in the film file | `references/film.md` |
-| Walks, fights, long choreography | `moves expand`, with `meet` for blades that must touch | `references/moves.md` |
+| Walks, fights, long choreography | `moves expand`, with `meet` for blades that must touch and `timeline` for blows on a cue | `references/moves.md` |
 | Jumps and steps with weight | `"dynamics": {}` on the actor | `references/dynamics.md` |
-| Keep everyone in frame | `"camera": "auto"` on the scene. Set key close-ups by hand | `references/camera.md` |
+| Keep everyone in frame | `"camera": "auto"` on the scene. For a close-up by hand set `"camera": null` on that shot | `references/camera.md` |
 | A drawn character on the 3D figure (experimental) | `poses`, then `"drawings"` on the actor | `references/drawings.md` |
 | Find shots where a character changed | `drift`. It cannot judge faces, so check those by eye | `references/drift.md` |
 

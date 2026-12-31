@@ -6,6 +6,7 @@ import bisect
 import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -14,7 +15,7 @@ from pathlib import Path
 import nb3_motion as motion
 import nb3_stage as stage
 import numpy as np
-from PIL import ImageOps
+from PIL import Image, ImageOps
 
 # The module that draws each kind. Its imports are followed to find the whole engine.
 ENGINES = {"motion": "nb3_motion", "continuous": "nb3_motion", "hybrid": "nb3_motion",
@@ -54,17 +55,19 @@ def near(keys, start, stop):
 
 
 def pose_sheet(value, base):
-    """The drawings that an actor's pose sheet names, relative to the plan like the sheet itself."""
+    """The drawings that an actor's pose sheet names, relative to the plan."""
     name = value.get("drawings")
     if not isinstance(name, str):
         return []
-    if not (base / name).is_file():
+    sheet = (base / name).resolve()  # Drawings lie beside the real file, not beside a link to it.
+    if not sheet.is_file():
         raise ValueError(f"missing pose sheet {name}")
-    items = json.loads((base / name).read_text(encoding="utf8"))["drawings"]
-    files = [str(Path(name).parent / item["drawing"]) for item in items]
-    for file in files:
-        if not (base / file).is_file():
-            raise ValueError(f"missing drawing {file}")
+    files = []
+    for item in json.loads(sheet.read_text(encoding="utf8"))["drawings"]:
+        file = sheet.parent / item["drawing"]
+        files.append(os.path.relpath(file, Path(base).resolve()))
+        if not file.is_file():
+            raise ValueError(f"missing drawing {item['drawing']} of {name}")
     return files
 
 
@@ -114,6 +117,8 @@ def layer_view(row, track, start, stop, hashes):
         # Cycles and movies count from the frame where the layer enters.
         look["shown"] = [track["start"] if loop or track["video"] else a, b, len(files) if loop else 0]
         look["movie"] = track["video"]
+    elif not files:  # Without a picture it can still place children, which vanish outside its span.
+        look["active"] = [a, b] if a < b else None
     return look
 
 
@@ -218,6 +223,8 @@ def pictures(job, memo):
             if span:
                 stage.aim(plan, scene, table(rows, job["layout"], [a["id"] for a in plan["actors"]]), *span)
             memo.update(name=name, scene=scene)
+        for told in memo["scene"].bent.values():
+            told.clear()
         for t in range(start, stop):
             yield stage.picture(memo["scene"], unpack(np.array(rows[t]), job["layout"]), t)
     else:
@@ -260,7 +267,15 @@ def draw(job, memo):
     found, decoder = measure(job["out"])
     if found != count:
         raise ValueError(f"expected {count} encoded frames, decoded {found}")
-    return {"frames": count, "decoder": decoder}
+    meta = {"frames": count, "decoder": decoder}
+    bent = {n: r for n, r in memo["scene"].bent.items() if r} if job["kind"] == "body" else {}
+    if bent:
+        from nb3_drawn import summary
+
+        asks = {name: summary(rows)["asks"] for name, rows in bent.items()}
+        meta["asks"] = {name: [{**a, "from": a["from"] + job["start"], "to": a["to"] + job["start"]} for a in found]
+                        for name, found in asks.items() if found}
+    return meta
 
 
 def answer(job, memo):
@@ -269,7 +284,7 @@ def answer(job, memo):
         return {"meta": bake(job) if job["do"] == "bake" else draw(job, memo)}
     except KeyError as err:
         return {"error": f"missing field {err}"}
-    except (ValueError, TypeError, AttributeError, OSError, ArithmeticError) as err:
+    except (ValueError, TypeError, AttributeError, OSError, ArithmeticError, Image.DecompressionBombError) as err:
         return {"error": str(err) or type(err).__name__}
 
 
@@ -283,7 +298,10 @@ def serve():
         for line in sys.stdin:
             lines.append(line)
             ready.release()
-        os._exit(0)  # The film command ended or was killed.
+        # The film command ended or was killed. Take a running decoder along.
+        if hasattr(os, "killpg") and os.getpgrp() == os.getpid():
+            os.killpg(0, signal.SIGKILL)
+        os._exit(0)
 
     threading.Thread(target=listen, daemon=True).start()
     memo = {}

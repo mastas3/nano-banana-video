@@ -178,6 +178,19 @@ class EncodeTest(Scratch):
         self.assertTrue(said.call_args[0][0].startswith("FFmpeg error:\n"))
         self.assert_untouched(out)
 
+    def test_caption_keeps_the_whole_picture_when_the_sound_is_short_or_long(self):
+        captions = self.dir / "c.json"
+        captions.write_text(json.dumps([{"start": 0, "end": 1, "text": "one two"}]))
+        for seconds, longest in ((1, 6.0), (5.8, 6.0), (9, 6.2)):
+            movie, out = self.dir / "in.mp4", self.dir / "out.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:r=24:d=6",
+                            "-f", "lavfi", "-i", f"sine=d={seconds}", "-pix_fmt", "yuv420p", str(movie)], check=True)
+            run("caption", movie, captions, "-o", out)
+            self.assertEqual(len(list(decode_frames(out))), 144, seconds)
+            length = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                     str(out)], capture_output=True, text=True, check=True).stdout
+            self.assertAlmostEqual(float(length), longest, delta=0.25)
+
     def test_caption_keeps_audio_and_refuses_to_overwrite_its_input(self):
         movie, captions, out = self.dir / "in.mp4", self.dir / "c.json", self.dir / "out.mp4"
         subprocess.run(

@@ -189,6 +189,8 @@ def build(doc, base):
             raise ValueError(f'{what}: give either "seconds" or "audio"')
         names.update({start: None, end: None})
         if "audio" in cue:
+            if not isinstance(cue["audio"], str):
+                raise ValueError(f"{what}: audio must be a file name, got {cue['audio']!r}")
             file = (Path(base) / str(cue["audio"])).resolve()
             if not file.is_file():
                 raise ValueError(f"{what}: missing audio file {cue['audio']}")
@@ -253,6 +255,25 @@ def load(path):
     return resolve(doc, path.parent)
 
 
+def events_for(value, base, fps):
+    """Frames of all events, from a timeline, the name of a timeline file or of a film that has one."""
+    base = Path(base)
+    if isinstance(value, str):
+        file = (base / value).resolve()
+        if not file.is_file():
+            raise ValueError(f"missing timeline file {value}")
+        found, base = json.loads(file.read_text(encoding="utf8")), file.parent
+        if "timeline" in found:
+            return events_for(found["timeline"], base, fps)
+        value = found
+    if not isinstance(value, dict):
+        raise ValueError(f"timeline must be an object or a file name, got {value!r}")
+    solved = resolve({"fps": fps, **value}, base)
+    if solved["fps"] != fps:
+        raise ValueError(f"the timeline runs at {solved['fps']} fps, not at {fps}")
+    return solved["events"]
+
+
 def write_text(path, text):
     """Publish a small text file in one step."""
     path = Path(path)
@@ -273,10 +294,12 @@ def add_parser(subparsers):
 
 def command(args):
     try:
-        if args.output and args.output.resolve() == args.plan.resolve():
-            raise ValueError("choose an output path that is not the timeline itself")
         result = load(args.plan)
         if args.output:
+            cues = json.loads(args.plan.read_text(encoding="utf8")).get("cues", [])
+            inputs = [args.plan, *(args.plan.parent / c["audio"] for c in cues if "audio" in c)]
+            if args.output.exists() and any(os.path.samefile(args.output, f) for f in inputs):
+                raise ValueError("choose an output path that is not the timeline or one of its sounds")
             write_text(args.output, json.dumps(result, indent=2) + "\n")
     except (ValueError, KeyError, TypeError, OSError) as err:
         raise SystemExit(f"Timeline error: {err}") from err

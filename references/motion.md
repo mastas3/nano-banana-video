@@ -19,6 +19,8 @@ python3 scripts/nb3_video.py continuous out/clock/scene.json -o out/take.mp4 --r
 
 ## Plan the performance
 
+For curved prop contacts and landmark stabilization, see [the worked example](contact.md).
+
 1. Write the action in verbs. For a handoff, identify the last frame of approach, first contact, change of weight and release. Decide whose view matters. Leave room for the action and keep the camera still if the gesture carries the shot.
 2. Ask the image generator for a clean plate and a separate sheet for each actor. Give it an approved reference and an ordered pose list. More drawings around contact and turns usually help more than extra drawings during a hold.
 3. Slice and inspect each sheet. Check the face, number of fingers, prop size, planted foot and light direction. Align feet to the same baseline. Reorder or replace broken poses. A walking crowd needs distinct people and staggered steps.

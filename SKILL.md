@@ -1,10 +1,10 @@
 ---
 name: nano-banana-video
-description: Direct complex multi-second motion, timed poses, two-link character rigs, binaural headphone sound, loops, stop-motion shorts, sprite-sheet animations, and 2.5D parallax scenes with Nano Banana 3 (`gemini-nano-banana-3`). Works natively in Antigravity (`agy`) via the built-in `image-generator` subagent (zero API key required), and supports Claude Code, Codex, and Cursor via an optional cost-gated `GEMINI_API_KEY` fallback. Use whenever the user asks to animate Nano Banana images, generate frame-by-frame videos or GIFs, slice and animate sprite sheets, split a flat scene into 2.5D parallax layers, or create material-swap, relighting, or surface-text stop-motion reels.
+description: Direct full-body animation, hair and cloth physics, complex multi-second motion, timed poses, two-link character rigs, binaural headphone sound, loops, stop-motion shorts, sprite-sheet animations, and 2.5D parallax scenes with Nano Banana 3 (`gemini-nano-banana-3`). Works natively in Antigravity (`agy`) via the built-in `image-generator` subagent (zero API key required), and supports Claude Code, Codex, and Cursor via an optional cost-gated `GEMINI_API_KEY` fallback. Use whenever the user asks to animate Nano Banana images, generate frame-by-frame videos or GIFs, slice and animate sprite sheets, split a flat scene into 2.5D parallax layers, or create material-swap, relighting, or surface-text stop-motion reels.
 license: MIT
 metadata:
   author: mastas3
-  version: 2.0.0
+  version: 2.1.0
 ---
 
 # Nano Banana Video
@@ -24,11 +24,15 @@ Turn **Nano Banana 3** (`gemini-nano-banana-3`) into a deterministic, flicker-co
 | **5. Drawn motion** (`motion`) | Several actors, handoffs, planted feet, independent rhythms and jointed props | A plate and pose sheets as needed | Timed drawings, paths, nested joints and two-link inverse kinematics |
 | **6. Continuous action** (`continuous`) | A gesture or walk that extends across several story beats | Reuse drawings throughout the shot | One clock across named sections |
 | **7. Mixed footage** (`hybrid`) | Local movie layers under, over or between drawings | Reuse approved footage | FFmpeg plus the same motion engine |
+| **8. Full body (`body`)** | A planted stance, sword swing, airborne counter or fabric settling after a stop | Optional plate and profile PNGs | 3D joints, hair, cloth panels, MP4 preview and NPZ export |
+
+For full-body motion, read **`references/body.md`**. Start with `examples/body.json` and set the contact poses in world space. Use the `body` command directly with this scene format. Use separate locks, a scarf and coat panels as needed. Check reach, strain and intersections. Bake each continuous shot in order before rendering multiple angles.
 
 Read `references/modes.md` for image prompt templates. Read **`references/motion.md`** before using modes 5–7 or `spatial`. These commands run locally. Use `spatial` with your own WAV files, SciPy and local MIT KEMAR ear measurements to make a headphone mix. Keep score and dialogue clear and check mono playback.
 
 ### Direct the action first
 
+- For curved 3D contact and jitter in pose sheets, read `references/contact.md`. Use `scripts/nb3_contact.py` to track a rim and `scripts/nb3_anchors.py` to register marked cels before rendering. Use the optional `register` block on a timed `poses` layer for automatic translation in `motion`, `continuous` or `hybrid`.
 - Plan where the viewer looks, who moves and when something changes. Choose a viewpoint with a reason. Leave space for the action. Use a centered frame for a deliberate beat. Avoid automatic push-ins, forced changes of angle and a procession of identical hero portraits.
 - For a complex action, start with the hardest few seconds. Draw the contact and release poses, then build the approach, weight shift and recovery. Use separate sheets for different actors. Check the actual contact at full size.
 - Keep the actor on one timeline through the section boundary. Use `--report` to flag possible holds, jumps, missing targets and offscreen motion. Inspect the frames. Request fresh artwork when a pose changes anatomy or costume.
@@ -95,6 +99,10 @@ Fix issues before final render:
 
 **Offline MP4 + GIF via FFmpeg:**
 ```bash
+# 3D performance and simulated fabric
+python3 <SKILL_DIR>/scripts/nb3_video.py body <SKILL_DIR>/examples/body.json \
+  -o out/body.mp4 --report out/body.json --tracks out/body.npz
+
 # Named beats and independent actors on one timeline. Add --audio for an approved mix.
 python3 <SKILL_DIR>/scripts/nb3_video.py continuous <project_dir>/scene.json \
   --report <project_dir>/qa/review.json -o <project_dir>/out/take.mp4

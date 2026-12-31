@@ -66,7 +66,7 @@
 
 Nano Banana 3 is an image model, not a video diffuser. If you naively ask an agent to generate **every frame of a 5-second 24 fps clip**, you burn **120 image calls** (~$4–$14), wait minutes, and end up with ugly frame-to-frame "boiling" flicker.
 
-**`nano-banana-video`** replaces brute force with **seven animation modes** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
+**`nano-banana-video`** replaces brute force with **eight animation modes** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
 
 | Approach | Image Calls | Motion Quality | Best For |
 |---|---:|---|---|
@@ -78,6 +78,22 @@ Nano Banana 3 is an image model, not a video diffuser. If you naively ask an age
 | **5 · Drawn motion (`motion`)** | Plate + pose sheets | Timed drawings, joints and paths | A reach, a turn or several actors moving together |
 | **6 · Continuous action (`continuous`)** | Reuse sheets | One clock across named sections | Gestures that cross story beats |
 | **7 · Mixed footage (`hybrid`)** | Existing clips + artwork | Frame-accurate local video layers | Combining drawn action with approved footage |
+| **8 · Full body (`body`)** | Optional profile and environment | 3D joint paths and simulated hair, scarves and cloth | A planted strike, a leap, a sudden stop |
+
+## 2.1 · Full-body motion and cloth physics
+
+![A fencer steps into a strike, brakes and recovers](examples/fencer.gif)
+
+The [fencer scene](examples/body.json) runs offline with NumPy, Pillow and FFmpeg. Move the pelvis, plant feet, swing a blade and let the hair and cloth settle after the stop. Add a transparent profile and a background plate, or export all the 3D tracks for a custom renderer.
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 scripts/nb3_video.py body examples/body.json -o out/body.mp4 \
+  --tracks out/body.npz --report out/body.json
+```
+
+The [body guide](references/body.md) covers world-space targets, floor clearance, material settings and diagnostics. The [contact guide](references/contact.md) covers curved hand contacts and the optional `register` block for smoothing a marked point across timed drawings.
+
 
 ## New in 2.0 · Direct a performance over several seconds
 
@@ -345,6 +361,7 @@ scripts/nb3_video.py <command>
   motion                Render paths, parented joints, pose changes and two-link inverse kinematics
   continuous            Render multiple sections on one clock with an optional review report
   hybrid                Layer local movie clips with drawings
+  body                  Animate 3D joints, hair and cloth and export NPZ tracks
   spatial               Mix moving WAV sources for headphones (optional SciPy and KEMAR data)
   cinema                Direct multi-shot 9:16 / 16:9 short films with camera rigs, VFX, --total-duration & captions
   caption               Burn 5 styles of word-synced animated subtitles onto any MP4 (preserving audio)
@@ -364,14 +381,24 @@ nano-banana-video/
 ├── scripts/
 │   ├── nb3_video.py            # Video/image CLI
 │   ├── nb3_motion.py           # Poses, rigs, paths and layered video
+│   ├── nb3_body.py             # Articulation, clearance and simulation
+│   ├── nb3_fabric.py           # XPBD cloth and locks
+│   ├── nb3_stage.py            # Body preview and tracks
+│   ├── nb3_contact.py          # Curved contacts and 3D two-link geometry
+│   ├── nb3_anchors.py          # Banded cel registration
 │   └── nb3_spatial.py          # Optional headphone mix
 ├── references/
+│   ├── body.md                 # 3D scene control and simulation settings
+│   ├── contact.md              # Curved contact and pose registration
 │   ├── motion.md               # Motion plans, contact checks and sound paths
 │   ├── modes.md                # Prompt templates & alignment recipes (Modes 1–3)
 │   ├── hyperframes-bridge.md   # HyperFrames composition & Studio editing guide
 │   └── direct-api-fallback.md  # Optional GEMINI_API_KEY & NB3 parameter guide
 ├── tests/
 │   ├── test_motion.py          # Timeline, joints, video and spatial audio
+│   ├── test_body.py           # Rig, floor, cloth, locks and export
+│   ├── test_contact.py        # 3D contact geometry
+│   ├── test_anchors.py        # Registration and dense reference checks
 │   └── test_nb3_video.py       # Offline deterministic unittest suite
 └── examples/                   # Real end-to-end visual assets & rendered GIFs
 ```

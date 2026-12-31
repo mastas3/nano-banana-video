@@ -58,6 +58,39 @@ def curve(keys, name, default, ease):
     return at
 
 
+def cel_offsets(row, files, keys, select, start, end, fps):
+    """Return corrections in local drawing pixels for an explicitly timed layer."""
+    if "register" not in row:
+        return None
+    from nb3_anchors import register_cels
+
+    spec = row["register"]
+    if not isinstance(spec, dict) or set(spec) - {"marks", "pins", "window"}:
+        raise ValueError("register expects marks and optional pins and window")
+    if "poses" not in row or row.get("cycle") is not None or row.get("ik") is not None:
+        raise ValueError("register needs explicit poses without cycle or IK on this layer")
+    marks = spec.get("marks")
+    if not isinstance(marks, list) or len(marks) != len(files):
+        raise ValueError("register needs one [x, y] per source pose")
+    size = None
+    for file, point in zip(files, marks):
+        with Image.open(file) as img:
+            if size is not None and img.size != size:
+                raise ValueError("registered cels must have the same pixel dimensions")
+            size = img.size
+        if (not isinstance(point, list) or len(point) != 2
+                or any(not 0 <= number(x) < n for x, n in zip(point, size))):
+            raise ValueError("register marks must be pixel coordinates on each cel")
+    starts = [0] + [k["f"] - start for k in keys if "pose" in k and start < k["f"] < end]
+    anchors = [marks[select(start + offset)] for offset in starts]
+    pins = spec.get("pins", [])
+    if not isinstance(pins, list):
+        raise TypeError("register pins must be a list of drawing indices")
+    window = number(spec.get("window", .12))
+    _, shifts = register_cels(starts, anchors, end - start, fps=fps, window=window, pins=pins)
+    return shifts
+
+
 def load_plan(path, mode):
     """Join sections on an integer timeline. Keys can cross section boundaries."""
     data = json.loads(path.read_text(encoding="utf8"))
@@ -172,6 +205,7 @@ def load_plan(path, mode):
                 "anchor": (number(x), number(y)),
                 "cycle": loop,
                 "curves": funcs,
+                "shifts": cel_offsets(row, files, keys, funcs[-1], start, end, fps),
                 "ik": ik,
                 "video": "video" in row,
                 "trim": integer(row.get("trim", 0)),
@@ -206,6 +240,10 @@ def world(layer, t, transforms):
         pos, rot, alpha = origin + pos * basis, rot * basis, alpha * inherited
     if not layer["start"] <= t < layer["end"]:
         alpha = 0
+    elif layer.get("shifts") is not None:
+        # Apply registration before projection. Children inherit the same motion.
+        dx, dy = layer["shifts"][t - layer["start"]]
+        pos += complex(dx, dy) * rot
     ik = layer["ik"]
     if ik is not None:
         target = transforms[ik["target"]][0]

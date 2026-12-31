@@ -62,6 +62,36 @@ class MotionTest(unittest.TestCase):
             text=True,
         )
 
+    def test_registration_under_parent_with_trim(self):
+        joint, actor = self.plan["layers"]
+        joint["keys"] = [{"f": 0, "x": 22, "angle": 90, "scale": 2}]
+        actor.update({"in": 2, "out": 15, "register": {"marks": [[3, 6], [9, 7]]}})
+        self.save()
+        *_, tracks, _ = motion.load_plan(self.path, "continuous")
+        def sample(t):
+            parents = {}
+            motion.world(tracks[0], t, parents)
+            return motion.world(tracks[1], t, parents)
+        self.assertEqual(sample(1)[2], 0)
+        self.assertEqual(sample(2)[0], 22 + 24j)
+        pos, basis, alpha, i = sample(7)
+        self.assertGreater(pos.imag, 24)
+        self.assertLess(pos.real, 22)
+        self.assertEqual((alpha, i), (1., 0))
+        self.assertEqual(sample(8), (22 + 24j, basis, 1., 1))
+        self.assertEqual(sample(15)[2], 0)
+        r = self.call("continuous")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_reject_invalid_registration(self):
+        actor = self.plan["layers"][1]
+        for reg in ({"marks": [[5, 6]]}, {"marks": [[1, 2], [15, 8]]},
+                    {"marks": [[5, 6], [3, 5]], "window": 0}, {"wrong": True}):
+            actor["register"] = reg
+            self.save()
+            with self.assertRaises(ValueError):
+                motion.load_plan(self.path, "continuous")
+
     def test_seam_moves_and_parent_chain(self):
         *_, tracks, boundaries = motion.load_plan(self.path, "continuous")
         self.assertEqual(boundaries["drop"], 8)

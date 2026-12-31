@@ -1214,7 +1214,7 @@ def _blend_whip_transition(prev_img: Image.Image, next_img: Image.Image, directi
 
 CAPTION_STYLES = ("hormozi", "anime", "cartoon90s", "minimal", "karaoke")
 
-_FONT_CACHE: Dict[Tuple[str, int], object] = {}
+_FONT_CACHE: dict[Tuple[str, int], object] = {}
 
 
 def _load_bold_font(size: int, style: str = "bold"):
@@ -1889,6 +1889,11 @@ def cmd_spatial(args: argparse.Namespace) -> None:
     command(args)
 
 
+def cmd_body(args: argparse.Namespace) -> None:
+    from nb3_stage import command
+    command(args)
+
+
 def cmd_motion(args: argparse.Namespace) -> None:
     from nb3_motion import command
     command(args)
@@ -1909,6 +1914,13 @@ def build_parser() -> argparse.ArgumentParser:
         m.add_argument("--report", type=Path, help="Save visual review markers in JSON")
         m.add_argument("--audio", type=Path, help="Local soundtrack, padded or cut to length")
         m.set_defaults(func=cmd_motion)
+
+    body = sub.add_parser("body", help="Render 3D joints, dynamic hair and cloth panels")
+    body.add_argument("plan", type=Path, help="Body scene JSON (see references/body.md)")
+    body.add_argument("-o", "--output", type=Path, required=True, help="MP4 preview")
+    body.add_argument("--report", type=Path, help="Write reach, attachment and strain checks")
+    body.add_argument("--tracks", type=Path, help="Export world-space joints and pieces to NPZ")
+    body.set_defaults(func=cmd_body)
 
     sp = sub.add_parser("spatial", help="Mix moving sounds for headphones with MIT KEMAR data")
     sp.add_argument("plan", type=Path)

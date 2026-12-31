@@ -25,7 +25,7 @@ class Performer:
         self.at, self.heading = list(start.get("at", [0, 0])), start.get("heading", 0)
         self.items = unroll(library, actor["moves"])
         self.fixed = {f"{i['name']}.{m}": integer(f) for i in self.items for m, f in i.get("at", {}).items()}
-        self.length, self.nudges, self.touch = None, {}, []
+        self.length, self.nudges, self.touch, self.hits = None, {}, [], []
         self.noise = None
         if seed is not None:
             self.noise = np.random.default_rng([integer(seed), *map(ord, actor["id"])])
@@ -151,25 +151,27 @@ class Performer:
         return {
             "frames": len(self.raw["root"]), "moves": rows, "inserted": sum(not p.name for p in self.pieces),
             "worst_join": None if worst is None else [worst.move.label, round(worst.join.cost, 3)],
-            "smoothness": smoothness(self.joints, self.joins, self.prints, self.fps),
+            "smoothness": smoothness(self.joints, self.joins, self.prints, self.fps, self.hits),
             "dynamics": self.report or {"off": self.lawless},
         }
 
 
-def smoothness(joints, joins, prints, fps):
-    """Largest change of joint speed between two frames, in m/s: in blends, inside moves, at footfalls.
+def smoothness(joints, joins, prints, fps, hits=()):
+    """Largest change of joint speed between two frames, in m/s, sorted by what happens there.
 
-    Footfalls are the frames around the start and end of a footprint, where a real foot stops or
-    leaves abruptly too. They are kept apart, so that the first two numbers can be compared.
+    A blade that is stopped (`hits`) and a foot that lands or leaves change speed abruptly in life
+    too. They are kept apart, so that blends at joins can be compared with the inside of moves.
     """
     names = [n for n in joints if n not in ("spine", "gaze", "toe_l", "toe_r", "sword")] + ["sword"]
     jump = np.stack([np.linalg.norm(np.diff(joints[n], 2, axis=0), axis=1) * fps for n in names], axis=1)
-    blend, feet = (np.zeros(len(jump), bool) for _ in range(2))
+    blend, feet, clash = (np.zeros(len(jump), bool) for _ in range(3))
     for first, frames in joins:
         blend[max(0, first - 2) : first + frames] = True
     for p in prints:
         for edge in (p.first, p.last):
             feet[max(0, edge - 3) : edge + 2] = True
+    for f in hits:
+        clash[max(0, f - 2) : f + 1 + round(0.1 * fps)] = True
 
     def worst(rows, part):
         if not rows.any():
@@ -179,7 +181,10 @@ def smoothness(joints, joins, prints, fps):
         return {"m_s": round(float(some[t, k]), 3), "joint": names[part][k], "frame": int(t) + 1}
 
     body, sword = slice(0, len(names) - 1), slice(len(names) - 1, None)
-    return {
-        "body": {"joins": worst(blend & ~feet, body), "inside": worst(~blend & ~feet, body), "footfalls": worst(feet, body)},
-        "sword": {"joins": worst(blend, sword), "inside": worst(~blend, sword)},
+    free, out = ~clash, {}
+    out["body"] = {
+        "joins": worst(blend & ~feet & free, body), "inside": worst(~blend & ~feet & free, body),
+        "footfalls": worst(feet & free, body), "blade_hits": worst(clash, body),
     }
+    out["sword"] = {"joins": worst(blend & free, sword), "inside": worst(~blend & free, sword), "blade_hits": worst(clash, sword)}
+    return out

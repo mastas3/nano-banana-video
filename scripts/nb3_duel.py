@@ -65,6 +65,7 @@ def meet(cast, rows, actors, last=None):
             cast[a["id"]].heading = cast[actors[0]["id"]].heading + 180
     for p in cast.values():
         p.length = length
+        p.hits = [m.frame for m in meetings if p.actor["id"] in {actor for actor, _ in m.sides}]
         p.touch = [lambda who, q, name=p.actor["id"]: _arms(who, q, name, meetings)]
         p.plan().solve()
     for round_ in range(ROUNDS):

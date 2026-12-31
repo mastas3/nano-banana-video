@@ -10,6 +10,7 @@ placing moves in the world, `nb3_beats` exact frames, `nb3_weave` blends and foo
 
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 import os
@@ -188,3 +189,14 @@ def _run(args):
         row["dynamics"] = {k: v for k, v in row["dynamics"].items() if k in ("off", "after", "pelvis_moved", "notes", "conflicts")}
         row["moves"] = [f"{m['from']}-{m['to']} {m['move']}" + (f" {m['marks']}" if "marks" in m else "") for m in row["moves"]]
     return json.dumps(brief, indent=2)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    add_parser(parser.add_subparsers(dest="cmd", required=True))
+    args = parser.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

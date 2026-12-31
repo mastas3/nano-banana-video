@@ -1,5 +1,5 @@
 {
-  "fps": 60, "frames": 3600, "width": 1280, "height": 720, "pixels_per_metre": 120, "camera_yaw": 14,
+  "fps": 60, "frames": 3600, "width": 1280, "height": 720, "pixels_per_metre": 84, "origin": [728, 560], "camera_yaw": 14,
   "actors": [{
     "id": "fencer", "sword": true,
     "color": "#447d9e", "trim": "#ffd277", "hair_color": "#ffead0",

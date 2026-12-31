@@ -10,14 +10,14 @@ from __future__ import annotations
 import numpy as np
 from nb3_beats import find
 from nb3_blades import between, blade, clearance, side_of
-from nb3_clip import arm_angles, figure
+from nb3_clip import arm_angles, figure, pair
 from nb3_mass import FORE, UPPER, Rig, limb
 from nb3_motion import integer, number
 
 FIELDS = {"a", "b", "at", "tolerance", "stop", "along", "blades"}
 ALONG = (0.72, 0.45)  # Where the blades cross, from hilt to tip: weak part against strong part.
 SPAN = ((0.40, 0.88), (0.25, 0.75))
-STEP = 0.25  # Metres that one step may be adjusted.
+STEP = 0.25  # Metres that one step may be adjusted, for an actor of scale 1.
 ROUNDS = 6
 CLOSE = 1e-3  # Metres of miss that are not worth another round.
 REACH_IN, REACH_OUT = 0.15, 0.2  # Seconds over which an arm adapts before and after a meeting.
@@ -45,7 +45,7 @@ class Meeting:
         self.at = integer(row["at"]) if "at" in row else None
         self.stop = row.get("stop", "auto")
         self.blades = row.get("blades", True)  # False only puts the two marks on one frame.
-        self.along = [float(number(v)) for v in row["along"]] if "along" in row else None
+        self.along = pair(row["along"], "along", "a point on each blade from hilt to tip") if "along" in row else None
         self.frame, self.moved = None, np.zeros(3)  # Moved: distance that steps were changed by.
         self.wrist = [np.zeros(3), np.zeros(3)]
         self.side, self.guard = 0.0, None  # Which side the first blade came from, and pushes that keep it there.
@@ -53,7 +53,7 @@ class Meeting:
 
 def meet(cast, rows, actors, last=None):
     """Time and place everyone up to frame `last`, then report how close the blades come."""
-    meetings = [Meeting(row, cast, k + 1) for k, row in enumerate(rows)]
+    meetings = _in_order([Meeting(row, cast, k + 1) for k, row in enumerate(rows)], cast)
     for m in meetings:
         _same_frame(m, [cast[actor] for actor, _ in m.sides])
     timed = [{"meeting": m.name, "frame": m.frame} for m in meetings if not m.blades]
@@ -89,34 +89,63 @@ def meet(cast, rows, actors, last=None):
     between_them = {f"{a} and {b}": clearance(cast[a], cast[b]) for a, b in pairs}
     return {
         "contacts": [_report(cast, m) for m in meetings], "timed": timed, "between": between_them,
-        "notes": [text for a, b in pairs for text in _notes(a, b, between_them[f"{a} and {b}"])],
+        "notes": [text for a, b in pairs for text in _notes(a, b, between_them[f"{a} and {b}"], meetings, cast[a].fps)],
     }
 
 
-def _notes(a, b, row):
+def _notes(a, b, row, meetings, fps):
     """Sentences about what looks wrong between two meetings."""
     for f in row["blades_pass_through_on_frames"]:
         yield f"the blades of {a} and {b} pass through each other on frame {f}. Let one of them step or swing clear"
     for one, two in ((a, b), (b, a)):
-        near = row[f"{one}_blade_to_{two}_m"]
-        if near["least"] < 0:
-            yield (f"on frame {near['frame']} the blade of {one} is {-100 * near['least']:.0f} cm inside the body of {two}. "
-                   "After a cut the two stand close, so give one of them a step-back")
+        for near in row[f"{one}_blade_to_{two}_m"]["inside"]:
+            hits = [m for m in meetings if {s[0] for s in m.sides} == {a, b} and abs(m.frame - near["worst"]) < 0.4 * fps]
+            cure = f'try another "along" for {hits[0].name}' if hits else "the two stand close, so give one of them a step-back"
+            yield (f"on frame {near['worst']} the blade of {one} is {100 * near['deepest']:.0f} cm inside the {near['part']} "
+                   f"of {two}: {cure}")
 
 
-def _same_frame(meeting, pair):
+def _in_order(meetings, cast):
+    """Meetings in the order they are played, however they are listed.
+
+    Frames are fixed one meeting after the other, so an earlier one must never have to wait for a
+    later one. Each actor's own list of moves decides who is earlier.
+    """
+    spots = [{actor: find(cast[actor].pieces, mark) for actor, mark in m.sides} for m in meetings]
+    left, out = list(range(len(meetings))), []
+
+    def before(j, k, actor):
+        return actor in spots[j] and spots[j][actor] < spots[k][actor]
+
+    while left:
+        ready = [k for k in left if not any(before(j, k, actor) for j in left for actor in spots[k])]
+        if not ready:
+            j, k = next((j, k) for j in left for k in left if any(before(j, k, a) for a in spots[k])
+                        and any(before(k, j, a) for a in spots[j]))
+            ways = []
+            for actor in spots[j]:
+                if actor in spots[k]:
+                    names = [dict(meetings[n].sides)[actor].rpartition(".")[0] for n in ((j, k) if before(j, k, actor) else (k, j))]
+                    ways.append(f"{actor} plays {names[0]} before {names[1]}")
+            raise ValueError(f"{meetings[j].name} and {meetings[k].name} cannot both happen: {', but '.join(ways)}")
+        out.append(meetings[ready[0]])
+        left.remove(ready[0])
+    return out
+
+
+def _same_frame(meeting, both):
     """The later of the two natural frames, or the requested one."""
-    for (_, mark), p in zip(meeting.sides, pair):
+    for (_, mark), p in zip(meeting.sides, both):
         find(p.pieces, mark)
     for _ in range(4):
-        frame = meeting.at or max(p.frame(mark) for (_, mark), p in zip(meeting.sides, pair))
-        for (_, mark), p in zip(meeting.sides, pair):
+        frame = meeting.at or max(p.frame(mark) for (_, mark), p in zip(meeting.sides, both))
+        for (_, mark), p in zip(meeting.sides, both):
             p.fixed[mark] = frame
             p.plan()
-        if all(p.frame(mark) == frame for (_, mark), p in zip(meeting.sides, pair)):
+        if all(p.frame(mark) == frame for (_, mark), p in zip(meeting.sides, both)):
             meeting.frame = frame
             return
-        for (_, mark), p in zip(meeting.sides, pair):
+        for (_, mark), p in zip(meeting.sides, both):
             del p.fixed[mark]
     raise ValueError(f"{meeting.name}: the two marks cannot share a frame")
 
@@ -223,25 +252,26 @@ def _step(p, q, m, earlier, need, so_far):
     `so_far` is what this round has already moved the first actor towards the second, which the
     joints do not show yet.
     """
-    chances = []
+    chances, count = [], 0
     for (actor, mark), who, sign in ((m.sides[0], p, 1.0), (m.sides[1], q, -1.0)):
         stop, source = find(who.pieces, mark)
         start = max([find(who.pieces, s[1])[0] for e in earlier for s in e.sides if s[0] == actor], default=-1) + 1
         for piece in who.pieces[start : stop + 1]:
             ramp = piece.ramp()
             if piece.name and ramp and (piece is not who.pieces[stop] or ramp[1] <= source):
-                chances.append((who, piece, sign, ramp[2]))
-    total = sum(c[3] for c in chances)
+                chances.append((who, piece, sign, STEP * ramp[2] * float(who.actor.get("scale", 1))))
+                count += ramp[2]
+    total = sum(c[3] for c in chances)  # Metres, because a taller actor takes longer steps.
     size = float(np.linalg.norm(need + m.moved))
-    if size > STEP * total:
+    if size > total:
         line = (q.joints["pelvis"] - p.joints["pelvis"])[m.frame] * [1, 0, 1] - so_far
         way = "closer together" if need @ line > 0 else "further apart"
         raise ValueError(
-            f"{m.name} on frame {m.frame}: the actors have to be {size:.2f} m {way}, and the {total} step(s) they take "
-            f"before it can add {STEP * total:.2f} m. Give one of them {'an advance' if need @ line > 0 else 'a step-back'} "
+            f"{m.name} on frame {m.frame}: the actors have to be {size:.2f} m {way}, and the {count} step(s) they take "
+            f"before it can add {total:.2f} m. Give one of them {'an advance' if need @ line > 0 else 'a step-back'} "
             "before this meeting")
-    for who, piece, sign, steps in chances:
-        who.nudges[piece.name] = who.nudges.get(piece.name, np.zeros(3)) + sign * need * steps / total
+    for who, piece, sign, room in chances:
+        who.nudges[piece.name] = who.nudges.get(piece.name, np.zeros(3)) + sign * need * room / total
 
 
 def _arms(who, q, name, meetings):

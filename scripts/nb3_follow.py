@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from nb3_body import controls, pose
+from nb3_body import pose
+from nb3_dynamics import perform
 from nb3_motion import integer, number
 
 # Drawn half-thickness around each joint of the preview figure at unit scale, in metres.
@@ -103,12 +104,19 @@ def body_points(tracks, yaw=12, *, actors=None, cloth=1.0, ground=0.0, spans=Non
 
 
 def quick_tracks(doc):
-    """Joint tracks of a body scene without simulating hair and cloth."""
-    count = integer(doc["frames"], 1)
+    """Joint tracks of a body scene as it is drawn, without simulating hair and cloth.
+
+    An actor with a `dynamics` block is corrected first, like in the body command.
+    """
+    count, fps = integer(doc["frames"], 1), integer(doc.get("fps", 60), 1)
     log = {}
     for actor in doc["actors"]:
-        floor = actor.get("physics", {}).get("clearance")
-        for data in controls(actor["keys"], count):
+        floor = (actor.get("physics") or {}).get("clearance")
+        try:
+            samples = perform(actor, count, fps)[0]
+        except ValueError as err:
+            raise ValueError(f"{actor['id']}: {err}") from err
+        for data in samples:
             joints = pose(
                 data, actor.get("scale", 1), not actor.get("allow_miss", False), floor
             )[0]

@@ -30,6 +30,13 @@ FIELDS = {
 OTHER = {"l": "r", "r": "l"}
 
 
+def pair(value, field, what="[x, z]"):
+    """Two finite numbers from a file, or an error that names the field."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise ValueError(f"{field} takes {what}, got {value!r}")
+    return [number(v) for v in value]
+
+
 class Spline:
     """`nb3_motion.curve` with ease "smooth", for all numbers of a channel and many times at once."""
 
@@ -79,7 +86,7 @@ class Move:
         if type(self.cycle) is not bool or ("travel" in data) != self.cycle:
             raise ValueError("a move with cycle true needs travel [x, z] per cycle, and only that one")
         if self.cycle:
-            self.travel[[0, 2]] = [number(v) for v in data["travel"]]
+            self.travel[[0, 2]] = pair(data["travel"], "travel")
         self.last = self.frames if self.cycle else self.frames - 1
         self.swap = data.get("mirror", "arms") == "arms"
         if data.get("mirror", "arms") not in ("arms", "sword"):
@@ -91,7 +98,7 @@ class Move:
         if type(self.link) is not bool or type(self.weighs) is not bool:
             raise ValueError("link and dynamics must be true or false")
         self.marks = {k: integer(v) for k, v in data.get("marks", {}).items()}
-        core = data.get("core", [0, self.last])
+        core = pair(data.get("core", [0, self.last]), "core", "two frames")
         self.core = (integer(core[0]), integer(core[1]))
         if not self.core[0] <= self.core[1] <= self.last:
             raise ValueError(f"core {core} must be two frames in order within 0-{self.last}")
@@ -173,17 +180,24 @@ class Move:
             if at is None:
                 here = self.motion(np.arange(a, b + 1))["ankle_" + row["foot"]]
                 at = resting_place(here, speeds(here, self.fps), 0, b - a)
+            elif not isinstance(at, list) or len(at) != 3:
+                raise ValueError(f"contact at takes the ankle as [x, y, z], got {at!r}")
             out.append({"foot": row["foot"], "from": a, "to": b, "at": [float(v) for v in at]})
         return out
 
     def steps(self, start, stop):
-        """Contacts between two clip times as (foot, first, last, ankle), in order of time."""
-        turns = range(-2, math.ceil(stop / self.last) + 1) if self.cycle else [0]
-        out = []
+        """Contacts between two clip times as (foot, first, last, ankle), in order of time.
+
+        A foot that never lifts in a cycle is one long contact. Rounds are joined before the ends
+        are cut off, because a time between the last frame of one round and the first of the next
+        belongs to neither of them.
+        """
+        turns = range(math.floor(start / self.last) - 2, math.ceil(stop / self.last) + 2) if self.cycle else [0]
+        spare, out = 1.0 if self.cycle else 0.0, []
         for k in turns:
             for row in self.rows:
                 a, b = row["from"] + k * self.last, row["to"] + k * self.last
-                if b < start or a > stop:
+                if b < start - spare or a > stop + spare:
                     continue
                 at = self.scale * (np.asarray(row["at"]) + k * self.travel)
                 foot = row["foot"]
@@ -191,11 +205,12 @@ class Move:
                     foot, at = OTHER[foot], at * [1, 1, -1]
                 out.append((foot, a, b, at))
         out.sort(key=lambda row: (row[0], row[1]))
-        joined = []  # A foot that never lifts in a cycle is one long contact.
+        joined = []
         for foot, a, b, at in out:
             if joined and joined[-1][0] == foot and a <= joined[-1][2] + 1 and np.allclose(at, joined[-1][3]):
                 a = joined.pop()[1]
             joined.append((foot, a, b, at))
+        joined = [row for row in joined if row[2] >= start and row[1] <= stop]
         return sorted(joined, key=lambda row: (row[1], row[0]))
 
     def flip(self):

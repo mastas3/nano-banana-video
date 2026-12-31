@@ -19,13 +19,15 @@ from pathlib import Path
 import numpy as np
 from nb3_body import controls
 from nb3_flight import STRAIGHT, Problem
-from nb3_footing import G, LEG, runs
+from nb3_footing import G, LEG, REST, runs
 from nb3_mass import ARM, centre
 from nb3_motion import integer, number
 from nb3_spin import drift
 
 CHANNELS = ("root", "yaw", "roll", "ankle_l", "ankle_r", "leg_l", "leg_r", "foot_l", "foot_r")
 PUSH = 0.5  # Share of leg length over which a leg can push off or absorb a landing.
+ASTRAY = 0.5  # Metres at unit scale above its drawn path at which a flight without footing is a mistake.
+UNEVEN = 0.1  # Spread of angular momentum in a turn that is worth a note.
 LOOSE = {"force": 0.05, "pull": 0.05, "grip": 0.05, "reach": 0.002}  # Excess worth reporting.
 
 
@@ -41,9 +43,11 @@ def correct(samples, fps, spec, scale=1.0, *, ground=0.0, keys=(), strict=True):
     if len(samples) < 4:
         raise ValueError("dynamics needs at least four frames")
     problem = Problem(samples, fps, spec, float(scale), float(ground), list(keys))
-    conflicts = _impossible(problem)
+    conflicts, drawn = _floating(problem)
+    conflicts += _impossible(problem, drawn)
     if conflicts and strict:
         raise ValueError(conflicts[0])
+    problem.gravity = [drawn.get(k, factor) for k, factor in enumerate(problem.gravity)]
     problem.solve()
     conflicts += _strained(problem)
     if conflicts and strict:
@@ -125,11 +129,40 @@ def _samples(samples, problem):
     return out
 
 
-def _impossible(p):
+def _floating(p):
+    """Flights that touch the ground on one side at most and would leave the drawn path far behind.
+
+    That is somebody on a floor that the schedule does not know, not a jump. Returns sentences, and
+    for each such flight the gravity that keeps the drawn height, for a caller who wants to go on.
+    """
+    out, drawn = [], {}
+    for i, ((a, b), factor) in enumerate(zip(p.footing.flights, p.gravity)):
+        if p.footing.stance[a] and p.footing.stance[b]:
+            continue
+        time, path = (b - a) / p.fps, p.want_mass[a : b + 1, 1]
+        # Heights over the straight line between the ends: what is drawn, and what gravity asks for.
+        arch = max(0.0, float((path - np.linspace(path[0], path[-1], len(path))).max()))
+        above = factor * G * time * time / 8 - arch
+        if above <= ASTRAY * p.scale:
+            continue
+        drawn[i], hang = 8 * arch / (G * time * time), 0.8 * p.scale / (G * time * time)  # 10 cm of arch.
+        sole = min(float(p.want_ankles[s][a : b + 1, 1].min()) for s in "lr") - REST * p.scale
+        out.append(
+            f"frames {a}-{b} have no foot on the ground at {'one end' if p.footing.stance[a] or p.footing.stance[b] else 'either end'}"
+            f", so gravity would carry the body {above:.1f} m above its drawn path. If somebody stands there, "
+            f"list the contacts, or set physics.ground to the height of the floor (the soles are lowest at {sole:.2f} m). "
+            f"If the body is meant to hang in the air, set the gravity of that flight to {max(drawn[i], hang):.2g}."
+        )
+    return out, drawn
+
+
+def _impossible(p, skip=()):
     """Flights that no pair of legs could start or land, before anything is solved."""
     out, o = [], p.o
     push = PUSH * LEG * p.scale
-    for (a, b), factor in zip(p.footing.flights, p.gravity):
+    for i, ((a, b), factor) in enumerate(zip(p.footing.flights, p.gravity)):
+        if i in skip:
+            continue
         time, g = (b - a) / p.fps, factor * G
         rise = p.want_mass[b, 1] - p.want_mass[a, 1]
         best = math.sqrt(2 * push * (o["max_force"] - o["gravity"]) * G)
@@ -257,6 +290,11 @@ def _report(p):
                 }
         flights.append(row)
     notes = list(p.notes)
+    for row in flights:
+        if row.get("spin", {}).get("momentum_spread", 0) > UNEVEN:
+            notes.append(f"the turn on frames {row['from']}-{row['to']} keeps its angular momentum only to within "
+                         f"{100 * row['spin']['momentum_spread']:.0f}%, so it may look pushed in the air. Give it more "
+                         "frames, or move the arms and legs less while it turns.")
     astray = f.stance & (move > 0.25 * p.scale)
     for a, b in runs(astray):
         worst = a + int(np.argmax(move[a : b + 1]))
@@ -326,6 +364,7 @@ def command(args):
 
 
 def _relink(plan, old, new):
-    for owner, name in [(plan, "plate")] + [(actor, "head") for actor in plan["actors"]]:
+    files = [(actor, name) for actor in plan["actors"] for name in ("head", "drawings")]
+    for owner, name in [(plan, "plate"), *files]:
         if owner.get(name):
             owner[name] = os.path.relpath((old / owner[name]).resolve(), new)

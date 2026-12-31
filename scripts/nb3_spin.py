@@ -7,7 +7,7 @@ import math
 import numpy as np
 from nb3_chain import SECOND, Nodes, minimise, stencil
 from nb3_contact import progress
-from nb3_mass import POINT_MASS, masses, turn
+from nb3_mass import FOOT, POINT_MASS, masses, turn
 
 LEAST = 60.0  # Degrees within one flight that count as a spin.
 SPIN_HZ = 2.5  # Rate at which the legs can build up or stop the turn on the ground.
@@ -116,6 +116,20 @@ def level(want, now, footing, fps):
                     shift[t] += held[edge] * (1 - progress(k / window))
         out[name] = want[name] + shift
     return out
+
+
+def roll_off(pitch, roll, height, scale):
+    """Foot pitch, turned as little as needed to keep the toe out of the floor.
+
+    `height` is that of the ankle over the floor under the sole. While the heel comes up the toe
+    stays where it is and the foot rolls over it, as in life.
+    """
+    size, rest = scale * math.hypot(FOOT[0], FOOT[1]), math.degrees(math.atan2(FOOT[1], FOOT[0]))
+    deepest = -np.degrees(np.arcsin(np.clip(height / size, -1.0, 1.0)))
+    angle = (rest + roll + pitch + 270.0) % 360.0 - 270.0  # -90 is a foot that points straight down.
+    lack = np.where(angle >= -90.0, deepest - angle, -180.0 - deepest - angle)
+    low = np.where(angle >= -90.0, lack > 0, lack < 0)
+    return np.where(low, pitch + lack, pitch) if low.any() else pitch
 
 
 def drift(q, joints, spin):

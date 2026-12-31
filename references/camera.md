@@ -9,7 +9,7 @@ python3 scripts/nb3_video.py body fight.json -o out/fight.mp4 --tracks out/fight
 python3 scripts/nb3_video.py camera fight.json --tracks out/fight.npz -o out/camera.json
 ```
 
-Without `--tracks` only the joints are followed, which is faster and ignores hair and cloth. The result holds one `origin` and one `pixels_per_metre` per frame, the same path as `centre` and `half_height` in metres, and a report.
+Without `--tracks` only the joints are followed, after any `dynamics` correction, which is faster and ignores hair and cloth. The result holds one `origin` and one `pixels_per_metre` per frame, the same path as `centre` and `half_height` in metres, and a report.
 
 The defaults need no tuning. To direct the shot, add a `camera` object to the scene.
 

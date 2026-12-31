@@ -1828,7 +1828,7 @@ def cmd_motion(args: argparse.Namespace) -> None:
 
 
 # Commands that live in their own files and need NumPy.
-STUDIO = ("timeline", "film", "dynamics", "camera", "drift")
+STUDIO = ("timeline", "film", "dynamics", "camera", "poses", "drawn", "drift")
 
 
 def _add_studio(sub) -> None:

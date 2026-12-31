@@ -31,7 +31,7 @@ MOTION = {"width", "height", "fps", "frames", "sections", "background", "layers"
 LAYER = {"id", "parent", "in", "out", "image", "poses", "video", "trim", "anchor", "keys", "ease",
          "cycle", "ik", "register"}
 VIEW = {"width", "height", "origin", "pixels_per_metre", "camera_yaw", "plate", "background", "camera"}
-LOOK = {"sword", "head", "head_width", "color", "hair_color", "trim"}
+LOOK = {"sword", "head", "head_width", "color", "hair_color", "trim", "drawings"}
 PIECE_LOOK = {"color", "shade", "front"}
 ACTOR = LOOK | {"id", "keys", "scale", "pieces", "physics", "allow_miss"}
 
@@ -53,6 +53,21 @@ def near(keys, start, stop):
     return out
 
 
+def pose_sheet(value, base):
+    """The drawings that an actor's pose sheet names, relative to the plan like the sheet itself."""
+    name = value.get("drawings")
+    if not isinstance(name, str):
+        return []
+    if not (base / name).is_file():
+        raise ValueError(f"missing pose sheet {name}")
+    items = json.loads((base / name).read_text(encoding="utf8"))["drawings"]
+    files = [str(Path(name).parent / item["drawing"]) for item in items]
+    for file in files:
+        if not (base / file).is_file():
+            raise ValueError(f"missing drawing {file}")
+    return files
+
+
 def named_files(value, base):
     """Every string in a plan that names an existing file, as authored."""
     if isinstance(value, str):
@@ -60,14 +75,19 @@ def named_files(value, base):
             if value and (base / value).is_file():
                 return {value}
         return set()
+    more = set(pose_sheet(value, base)) if isinstance(value, dict) else set()
     rows = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
-    return set().union(*(named_files(v, base) for v in rows))
+    return more.union(*(named_files(v, base) for v in rows))
 
 
 def content(value, base, hashes):
     """The plan with every file name replaced by the hash of that file."""
     if isinstance(value, dict):
-        return {k: content(v, base, hashes) for k, v in value.items()}
+        out = {k: content(v, base, hashes) for k, v in value.items()}
+        drawn = pose_sheet(value, base)
+        if drawn:
+            out["drawings"] = [out["drawings"], *(hashes((base / f).resolve()) for f in drawn)]
+        return out
     if isinstance(value, list):
         return [content(v, base, hashes) for v in value]
     if named_files(value, base):

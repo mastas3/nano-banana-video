@@ -130,6 +130,61 @@ class Studio(unittest.TestCase):
         nb3_film.render(self.dir / "film.json", fresh, workers=1, cache=self.dir / "other")
         self.assertEqual(pixels(out), pixels(fresh))
 
+    def drawn_hop(self):
+        """The hop with a pose sheet whose drawings are the keyed reference renders."""
+        doc = hop()
+        plan = self.save("hop.json", doc)
+        subprocess.run([*CLI, "poses", str(plan), "-o", str(self.dir / "sheet"), "--count", "3"],
+                       check=True, capture_output=True)
+        sheet = json.loads((self.dir / "sheet" / "poses.json").read_text())
+        for item in sheet["drawings"]:
+            art = np.asarray(Image.open(self.dir / "sheet" / item["reference"]).convert("RGB")).astype(int)
+            alpha = np.abs(art - art[0, 0]).max(-1) > 60
+            file = self.dir / "sheet" / item["drawing"]
+            file.parent.mkdir(exist_ok=True)
+            Image.fromarray(np.dstack([art, alpha * 255]).astype(np.uint8), "RGBA").save(file)
+        doc["actors"][0]["drawings"] = "sheet/poses.json"
+        self.save("hop.json", doc)
+        return doc, self.dir / "sheet" / sheet["drawings"][0]["drawing"]
+
+    def test_drawings_perform_the_scene_with_cloth_sword_and_camera(self):
+        doc, _ = self.drawn_hop()
+        doc["camera"] = {"pins": [{"f": 0, "half_height": 1.6}, {"f": 71, "half_height": 1.9}]}
+        plan = self.save("hop.json", doc)
+        subprocess.run([*CLI, "body", str(plan), "-o", str(self.dir / "a.mp4"), "--report", str(self.dir / "r.json")],
+                       check=True, capture_output=True)
+        note = json.loads((self.dir / "r.json").read_text())["actors"]["hero"]["drawings"]
+        self.assertEqual(note["frames"], 72)
+        self.assertLess(note["worst_joint_miss_px"], 1)
+        # The drawn figure covers what the mannequin covers, at the same place and size.
+        shot, plain, whole = stage.scene(doc, self.dir), hop(camera=doc["camera"]), {}
+        frames = [f for f in stage.perform(doc)]
+        for f in frames:
+            stage.log_frame(whole, "hero", *f[0][:2])
+        whole = {k: np.array(v) for k, v in whole.items()}
+        other = stage.scene(plain, self.dir)
+        for s, d in ((shot, doc), (other, plain)):
+            stage.aim(d, s, whole)
+        for t in (0, 30, 71):
+            a, b = (np.asarray(stage.picture(s, frames[t], t)).astype(int) for s in (shot, other))
+            empty = np.asarray(Image.new("RGB", (320, 180), "#142033")).astype(int)
+            a, b = (np.abs(v - empty).max(-1) > 40 for v in (a, b))
+            self.assertGreater((a & b).sum() / (a | b).sum(), 0.8, f"frame {t}")
+
+    def test_film_redraws_when_one_drawing_changes(self):
+        _, art = self.drawn_hop()
+        film = self.save("film.json", {"width": 320, "height": 180, "fps": 60, "frames": 72,
+                                       "shots": [{"id": "hop", "kind": "body", "plan": "hop.json", "start": 0}]})
+        out = self.dir / "film.mp4"
+        first = nb3_film.render(film, out, workers=2)
+        self.assertEqual(nb3_film.render(film, out, workers=2)["drawn"], 0)
+        Image.open(art).transpose(Image.Transpose.ROTATE_180).save(art)
+        again = nb3_film.render(film, out, workers=2)
+        self.assertEqual((again["simulated"], again["drawn"]), (0, first["parts"]))
+        art.unlink()
+        with self.assertRaisesRegex(ValueError, "missing drawing"):
+            nb3_film.render(film, out)
+
     def test_mistakes_are_one_readable_line(self):
         doc = hop(camera="auto")
         doc["actors"][0]["dynamics"] = {"contacts": [{"foot": "x", "from": 0, "to": 9}]}
@@ -145,7 +200,7 @@ class Studio(unittest.TestCase):
 
     def test_every_studio_command_is_listed(self):
         text = subprocess.run([*CLI, "--help"], capture_output=True, text=True, check=True).stdout
-        for name in ("timeline", "film", "dynamics", "camera", "drift", "body", "cinema"):
+        for name in ("timeline", "film", "dynamics", "camera", "poses", "drawn", "drift", "body", "cinema"):
             self.assertIn(name, text)
 
 

@@ -22,7 +22,8 @@ def project(points, origin, ppm, yaw):
     return origin + np.asarray(points) @ np.array([[c, 0], [0, -1], [-s, 0]]) * ppm
 
 
-def draw(canvas, actor, frame, view, ppm, head):
+def draw(canvas, actor, frame, view, ppm, head, perform_drawing=None):
+    """Paint one actor. perform_drawing(joints) replaces the mannequin between the cloth layers."""
     joints, panels, _ = frame
     points = {name: view(xyz) for name, xyz in joints.items()}
     d = ImageDraw.Draw(canvas)
@@ -90,7 +91,17 @@ def draw(canvas, actor, frame, view, ppm, head):
         bone("elbow" + side, "wrist" + side, 0.066, 0.04, tone)
         bead(points["wrist" + side], 0.063, trim)
 
+    def blade():
+        if actor.get("sword"):
+            path(points["wrist_l"], points["sword"], 0.046, trim)
+            path(points["wrist_l"], points["sword"], 0.018, "#fff4de")
+
     cloth(False)
+    if perform_drawing:
+        perform_drawing(joints)
+        cloth(True)
+        blade()
+        return
     far, near = (
         ("_r", "_l")
         if joints["shoulder_l"][2] > joints["shoulder_r"][2]
@@ -123,9 +134,7 @@ def draw(canvas, actor, frame, view, ppm, head):
         paint(canvas, img, complex(*c), basis, (0.5, 0.5), 1)
     arm(near, color)
     cloth(True)
-    if actor.get("sword"):
-        path(points["wrist_l"], points["sword"], 0.046, trim)
-        path(points["wrist_l"], points["sword"], 0.018, "#fff4de")
+    blade()
 
 
 def scene(doc, base):
@@ -166,7 +175,7 @@ def scene(doc, base):
             "RGB", (w, h), ImageColor.getrgb(doc.get("background", "#142033"))
         )
         ImageDraw.Draw(bg).line([(0, origin[1]), (w, origin[1])], "#516477", width=2)
-    cast, names = [], set()
+    cast, names, drawn = [], set(), {}
     for actor in doc["actors"]:
         name = actor["id"]
         if not isinstance(name, str) or not name.isidentifier() or name in names:
@@ -175,6 +184,14 @@ def scene(doc, base):
         if number(actor.get("head_width", 0.36)) <= 0:
             raise ValueError("positive head_width required")
         cast.append((actor, still(actor["head"], "RGBA") if actor.get("head") else None))
+        if actor.get("drawings") is not None:
+            from nb3_drawn import load_drawings
+
+            sheet = (base / actor["drawings"]).resolve()
+            drawn[name] = load_drawings(sheet, ppm)
+            if drawn[name].frames != count:
+                raise ValueError(f"{name}: the pose sheet covers {drawn[name].frames} frames, the scene {count}")
+            inputs.update([sheet, *(f.resolve() for f in drawn[name].files)])
     return SimpleNamespace(
         size=(w, h),
         fps=fps,
@@ -187,6 +204,8 @@ def scene(doc, base):
         area=area,
         ground=None if plate else doc.get("background", "#142033"),
         lens=None,
+        drawn=drawn,
+        bent={name: [] for name in drawn},
         cast=cast,
         inputs=inputs,
     )
@@ -281,7 +300,15 @@ def picture(shot, frames, t=0):
             floor = float(origin[1])
             ImageDraw.Draw(canvas).line([(0, floor), (shot.size[0], floor)], "#516477", width=2)
     for (actor, head), frame in zip(shot.cast, frames):
-        draw(canvas, actor, frame, view, ppm, head)
+        name, bend = actor["id"], None
+        if name in shot.drawn:
+            from nb3_drawn import paint_actor
+
+            def bend(joints, name=name):
+                cost = paint_actor(canvas, shot.drawn[name], t, joints, view, shot.yaw)
+                shot.bent[name].append(cost)
+
+        draw(canvas, actor, frame, view, ppm, head, bend)
     return canvas
 
 
@@ -363,6 +390,10 @@ def render(plan, output, report=None, tracks=None):
             np.savez_compressed(stream, fps=fps, **log)
     for name, note in notes.items():
         stats[name]["dynamics"] = note
+    for name, rows in shot.bent.items():
+        from nb3_drawn import summary
+
+        stats[name]["drawings"] = summary(rows)
     result = {"frames": count, "fps": fps, "actors": stats}
     if shot.lens:
         result["camera"] = shot.lens.report

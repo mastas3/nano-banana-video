@@ -1,0 +1,42 @@
+{
+  "name": "thrust",
+  "about": "Fencing lunge. The arm leads, the body recovers backwards to where it started.",
+  "fps": 60,
+  "frames": 72,
+  "entry": "guard-l",
+  "exit": "guard-l",
+  "core": [6, 56],
+  "marks": {"hit": 28},
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 15},
+    {"foot": "l", "from": 27, "to": 43},
+    {"foot": "l", "from": 55, "to": 71},
+    {"foot": "r", "from": 0, "to": 28},
+    {"foot": "r", "from": 33, "to": 57},
+    {"foot": "r", "from": 63, "to": 71}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 12, "root": [-0.065, 0.765, 0], "lean": 3, "twist": 2, "nod": 4, "arm_l": [-124, -14, -4, -12], "arm_r": [-104, -46, 0, 14], "blade": 8, "blade_depth": -2},
+    {"f": 15, "ankle_l": [0.3, 0.075, 0.1], "foot_l": 0},
+    {"f": 17, "root": [-0.055, 0.755, 0], "lean": 5, "twist": 5, "arm_l": [-130, -12, -4, -12], "arm_r": [-98, -40, 0, 14], "blade": 5},
+    {"f": 21, "ankle_l": [0.56, 0.17, 0.1], "foot_l": 14},
+    {"f": 22, "root": [0.08, 0.77, 0], "arm_l": [-84, -12, -6, -12], "blade": 2},
+    {"f": 24, "lean": 15, "twist": -30},
+    {"f": 26, "arm_l": [-20, -4, -8, -10]},
+    {"f": 27, "ankle_l": [0.82, 0.075, 0.1], "foot_l": 0},
+    {"f": 28, "root": [0.3, 0.715, 0], "lean": 22, "twist": -48, "nod": 8, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0, "arm_l": [-5, -1, -10, -12], "arm_r": [-168, -160, -12, 0], "blade": -1, "blade_depth": -2},
+    {"f": 33, "ankle_r": [-0.221, 0.176, -0.12], "foot_r": -46},
+    {"f": 34, "root": [0.45, 0.665, 0], "lean": 25, "twist": -52, "nod": 9, "arm_l": [-7, -4, -10, -12], "arm_r": [-174, -168, -12, 0], "blade": 0},
+    {"f": 39, "root": [0.45, 0.67, 0], "lean": 22, "twist": -48, "arm_l": [-14, 0, -10, -12], "arm_r": [-172, -160, -12, 0], "blade": 6},
+    {"f": 43, "ankle_l": [0.82, 0.075, 0.1], "foot_l": 0},
+    {"f": 47, "root": [0.3, 0.725, 0], "lean": 12, "twist": -36, "arm_l": [-50, 4, -10, -16], "blade": 26},
+    {"f": 49, "ankle_l": [0.58, 0.15, 0.1], "foot_l": 14},
+    {"f": 55, "ankle_l": [0.3, 0.075, 0.1], "foot_l": 0},
+    {"f": 57, "ankle_r": [-0.221, 0.176, -0.12], "foot_r": -46},
+    {"f": 60, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 63, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0},
+    {"f": 71, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

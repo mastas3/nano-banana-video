@@ -1,0 +1,34 @@
+{
+  "fps": 60, "frames": 3600, "width": 1280, "height": 720, "pixels_per_metre": 84, "origin": [728, 560], "camera_yaw": 14,
+  "actors": [{
+    "id": "fencer", "sword": true,
+    "color": "#447d9e", "trim": "#ffd277", "hair_color": "#ffead0",
+    "moves": [
+      {"move": "guard", "seconds": 2},
+      {"move": "walk", "travel": 3},
+      {"move": "slash", "repeat": 2},
+      "leap-back", "land",
+      "thrust",
+      {"move": "guard", "seconds": 1},
+      "parry", "parry-low",
+      {"move": "slash", "speed": 1.15},
+      {"move": "run", "to": [-3, 0]},
+      "leap", "land",
+      {"move": "slash", "mirror": true},
+      {"move": "guard", "seconds": 1.5, "mirror": true},
+      {"move": "thrust", "mirror": true},
+      {"move": "walk", "to": [1, 1.2]},
+      {"move": "slash", "heading": 0, "at": {"hit": 2100}},
+      {"move": "step-back", "repeat": 2},
+      "parry", "thrust",
+      "knee",
+      {"move": "walk", "to": [-2.5, 0.4]},
+      "leap", "land",
+      {"move": "slash", "repeat": 2},
+      {"move": "guard", "heading": 0, "seconds": 1},
+      {"move": "run", "travel": 7},
+      {"move": "slash", "id": "last", "speed": 0.9},
+      "guard"
+    ]
+  }]
+}

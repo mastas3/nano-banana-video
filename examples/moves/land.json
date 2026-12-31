@@ -1,0 +1,29 @@
+{
+  "name": "land",
+  "about": "Comes down from a forward jump, front foot first, sinks deep and rises to guard.",
+  "fps": 60,
+  "frames": 62,
+  "entry": "air",
+  "exit": "guard-l",
+  "core": [4, 44],
+  "marks": {"touch": 15},
+  "mirror": "sword",
+  "answers": "land",
+  "link": true,
+  "contacts": [
+    {"foot": "l", "from": 15, "to": 61},
+    {"foot": "r", "from": 18, "to": 61}
+  ],
+  "keys": [
+    {"f": 0, "root": [0, 1.2, 0], "lean": 12, "twist": -20, "nod": 6, "ankle_l": [0.33, 0.62, 0.1], "ankle_r": [-0.43, 0.56, -0.12], "foot_l": -14, "foot_r": -58, "arm_l": [74, 122, -6, -10], "arm_r": [-20, 34, 8, 12], "blade": 168, "blade_depth": 4},
+    {"f": 9, "root": [0.31, 1.09, 0], "ankle_l": [0.74, 0.4, 0.1], "ankle_r": [0.06, 0.38, -0.12], "foot_l": 6, "foot_r": -40, "arm_l": [66, 112, -6, -10], "blade": 152},
+    {"f": 15, "root": [0.5, 0.895, 0], "lean": 14, "ankle_l": [0.9199999999999999, 0.075, 0.1], "foot_l": 0, "arm_l": [34, 62, -8, -12], "arm_r": [-50, -10, 6, 12], "blade": 92},
+    {"f": 18, "ankle_r": [0.3, 0.075, -0.12], "foot_r": 0},
+    {"f": 20, "root": [0.6, 0.72, 0], "arm_l": [-12, 4, -12, -18], "blade": 30},
+    {"f": 26, "root": [0.68, 0.6, 0], "lean": 36, "twist": -34, "nod": 14, "arm_l": [-48, -40, -14, -22], "arm_r": [-150, -112, -12, 6], "blade": -12, "blade_depth": -10},
+    {"f": 31, "root": [0.685, 0.6, 0], "lean": 35, "arm_l": [-54, -44, -14, -22], "arm_r": [-152, -114, -12, 6], "blade": -14, "blade_depth": -12},
+    {"f": 44, "root": [0.63, 0.755, 0], "lean": 15},
+    {"f": 56, "root": [0.62, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 61, "root": [0.62, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "leap-back",
+  "about": "Springs backwards out of reach with the point kept on the opponent. Ends in the air.",
+  "fps": 60,
+  "frames": 34,
+  "entry": "guard-l",
+  "exit": "air-back",
+  "core": [5, 28],
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 20},
+    {"foot": "r", "from": 0, "to": 15}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 10, "root": [0.07, 0.68, 0], "lean": 25, "twist": -32, "nod": 9, "arm_l": [-78, -4, -10, -18], "arm_r": [-128, -70, -10, 14], "blade": 22},
+    {"f": 14, "root": [0.03, 0.7, 0]},
+    {"f": 15, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0},
+    {"f": 18, "ankle_r": [-0.274, 0.142, -0.12], "foot_r": -26},
+    {"f": 20, "root": [-0.18, 0.865, 0], "lean": 19, "ankle_l": [0.3, 0.075, 0.1], "foot_l": 0},
+    {"f": 23, "ankle_l": [0.24, 0.17, 0.1], "foot_l": -20},
+    {"f": 24, "ankle_r": [-0.66, 0.26, -0.12], "foot_r": -34},
+    {"f": 30, "root": [-0.6, 0.985, 0], "lean": 16, "twist": -24, "nod": 6, "ankle_l": [-0.2, 0.3, 0.1], "ankle_r": [-1.0, 0.32, -0.12], "foot_l": 8, "foot_r": -28, "arm_l": [-34, 22, -10, -16], "arm_r": [-168, -128, -14, 8], "blade": 26, "blade_depth": -4},
+    {"f": 33, "root": [-0.73, 0.972, 0]}
+  ]
+}

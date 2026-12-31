@@ -1,0 +1,24 @@
+{
+  "name": "parry",
+  "about": "Catches a cut on the strong half of the blade, held across the body. The knees and arm give, then push back.",
+  "fps": 60,
+  "frames": 44,
+  "entry": "guard-l",
+  "exit": "guard-l",
+  "core": [2, 27],
+  "marks": {"hit": 11},
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 43},
+    {"foot": "r", "from": 0, "to": 43}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 4, "root": [0.012, 0.788, 0], "lean": 13, "twist": -30, "arm_l": [-72, 0, -8, -14], "blade": 24, "blade_depth": -8},
+    {"f": 11, "root": [-0.045, 0.785, 0], "lean": 2, "twist": -14, "nod": 6, "arm_l": [-28, 40, -2, -8], "arm_r": [-152, -104, -14, 8], "blade": 60, "blade_depth": -50},
+    {"f": 15, "root": [-0.095, 0.76, 0], "lean": -3, "twist": -4, "nod": 7, "arm_l": [-34, 58, 2, -4], "arm_r": [-160, -114, -14, 8], "blade": 74, "blade_depth": -60},
+    {"f": 23, "root": [-0.05, 0.772, 0], "lean": 8, "twist": -26, "nod": 4, "arm_l": [-28, 28, -8, -14], "arm_r": [-146, -88, -12, 12], "blade": 48, "blade_depth": -26},
+    {"f": 37, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 43, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

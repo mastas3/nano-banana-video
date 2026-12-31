@@ -66,7 +66,7 @@
 
 Nano Banana 3 is an image model, not a video diffuser. If you naively ask an agent to generate **every frame of a 5-second 24 fps clip**, you burn **120 image calls** (~$4–$14), wait minutes, and end up with ugly frame-to-frame "boiling" flicker.
 
-**`nano-banana-video`** replaces brute force with **eight animation modes** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
+**`nano-banana-video`** replaces brute force with **nine animation modes** paired with a deterministic local Python + FFmpeg + HyperFrames engine:
 
 | Approach | Image Calls | Motion Quality | Best For |
 |---|---:|---|---|
@@ -79,6 +79,32 @@ Nano Banana 3 is an image model, not a video diffuser. If you naively ask an age
 | **6 · Continuous action (`continuous`)** | Reuse sheets | One clock across named sections | Gestures that cross story beats |
 | **7 · Mixed footage (`hybrid`)** | Existing clips + artwork | Frame-accurate local video layers | Combining drawn action with approved footage |
 | **8 · Full body (`body`)** | Optional profile and environment | 3D joint paths and simulated hair, scarves and cloth | A planted strike, a leap, a sudden stop |
+| **9 · Long film (`film`)** | Whatever its shots need | Cached shots, exact joins | Stories of several minutes, fights with many shots |
+
+## 2.2 · Long films
+
+[![Two fighters act out a list of moves, which lights up below them](examples/long-film-showcase.gif)](examples/long-film-showcase.mp4)
+
+**[Watch the 49-second film with sound](examples/long-film-showcase.mp4).** It compares 2.1 with 2.2 and was made with the commands below. Version 2.1 drew the "before" side of the jump, the camera and the drawings.
+
+Write a list of shots. The renderer draws them in parallel, keeps the results and draws only what changed next time. Memory does not grow with the length of the film.
+
+```bash
+python3 examples/film.py                                             # a small film, five shots
+python3 scripts/nb3_video.py film out/film/film.json --status        # what would be drawn again
+
+python3 scripts/nb3_video.py moves expand examples/duel.json -o out/duel.json   # 20 s, eight blade contacts
+python3 scripts/nb3_video.py body out/duel.json -o out/duel.mp4
+```
+
+- **[Film files and elastic timing](references/film.md):** "the strike comes 0.2 s after the bell". When a recording gets longer, everything after it moves along. Contradictions are named.
+- **[Moves](references/moves.md):** 22 sword moves, walks, runs and jumps. A fight is a list of them, and marks such as `slash.hit` and `parry.hit` meet on one frame and at one point.
+- **[Weight](references/dynamics.md):** jumps follow gravity, planted feet stay put, and an impossible jump is refused with advice.
+- **[Automatic camera](references/camera.md):** holds still, moves when it has to, and never loses an actor or a blade tip.
+- **[Drawings on the figure](references/drawings.md), experimental:** a few Nano Banana poses perform a whole scene. Expect plain patches where a lifted arm used to cover the body.
+- **[Drift review](references/drift.md):** ranks the drawings and frames where colours, accessories or proportions left the character sheet. It cannot judge faces.
+
+**Changed:** `stitch --crossfade` now keeps every image. At higher frame rates earlier versions dropped some, so those videos come out longer.
 
 ## 2.1 · Full-body motion and cloth physics
 
@@ -362,6 +388,13 @@ scripts/nb3_video.py <command>
   continuous            Render multiple sections on one clock with an optional review report
   hybrid                Layer local movie clips with drawings
   body                  Animate 3D joints, hair and cloth and export NPZ tracks
+  film                  Render a list of shots with a cache, in parallel, with exact joins
+  timeline              Solve cue rules into exact frames
+  moves                 Expand lists of moves into body scenes, list moves, extract new ones
+  dynamics              Correct a body scene for gravity, balance and planted feet
+  camera                Solve an automatic camera path for a body scene
+  poses / drawn         Choose poses to draw, then perform a scene with the drawings
+  drift                 Rank frames where a character left the approved design
   spatial               Mix moving WAV sources for headphones (optional SciPy and KEMAR data)
   cinema                Direct multi-shot 9:16 / 16:9 short films with camera rigs, VFX, --total-duration & captions
   caption               Burn 5 styles of word-synced animated subtitles onto any MP4 (preserving audio)
@@ -384,10 +417,25 @@ nano-banana-video/
 │   ├── nb3_body.py             # Articulation, clearance and simulation
 │   ├── nb3_fabric.py           # XPBD cloth and locks
 │   ├── nb3_stage.py            # Body preview and tracks
+│   ├── nb3_film.py             # Film files (with nb3_shotlist, nb3_shots, nb3_cache, nb3_crew, nb3_reel)
+│   ├── nb3_timeline.py         # Cue rules to frames
+│   ├── nb3_moves.py            # Move lists and fights (with nb3_clip, nb3_joins, nb3_duel and others)
+│   ├── nb3_dynamics.py         # Weight (with nb3_flight, nb3_footing, nb3_spin, nb3_mass, nb3_chain)
+│   ├── nb3_camera.py           # Automatic camera
+│   ├── nb3_poses.py            # Which poses to draw
+│   ├── nb3_drawn.py            # Drawings on the figure (with nb3_warp, nb3_cutout, nb3_skeleton)
+│   ├── nb3_drift.py            # Design review (with nb3_drift_*)
+│   ├── nb3_encode.py           # Frames to FFmpeg one at a time
 │   ├── nb3_contact.py          # Curved contacts and 3D two-link geometry
 │   ├── nb3_anchors.py          # Banded cel registration
 │   └── nb3_spatial.py          # Optional headphone mix
 ├── references/
+│   ├── film.md                 # Film files, cue rules and the cache
+│   ├── moves.md                # Move lists, fights and new moves
+│   ├── dynamics.md             # Weight, contacts and gravity
+│   ├── camera.md               # Automatic camera
+│   ├── drawings.md             # Generated poses on the 3D figure
+│   ├── drift.md                # Design review
 │   ├── body.md                 # 3D scene control and simulation settings
 │   ├── contact.md              # Curved contact and pose registration
 │   ├── motion.md               # Motion plans, contact checks and sound paths
@@ -399,6 +447,8 @@ nano-banana-video/
 │   ├── test_body.py           # Rig, floor, cloth, locks and export
 │   ├── test_contact.py        # 3D contact geometry
 │   ├── test_anchors.py        # Registration and dense reference checks
+│   ├── test_studio.py         # The long-film parts working together
+│   ├── test_*.py              # One file for each of the long-film modules
 │   └── test_nb3_video.py       # Offline deterministic unittest suite
 └── examples/                   # Real end-to-end visual assets & rendered GIFs
 ```
@@ -420,7 +470,7 @@ Combine `nano-banana-video` with its companion skills for a full **character →
 
 ## Security & Permissions Notice
 
-- **100% local processing by default:** `doctor`, `init`, `register`, `status`, `chroma-key`, `slice-sheet`, `contact-sheet`, `stitch`, `parallax`, and `scaffold-hyperframes` run completely offline using local `Pillow`, `numpy`, and `ffmpeg`.
+- **100% local processing by default:** `doctor`, `init`, `register`, `status`, `chroma-key`, `slice-sheet`, `contact-sheet`, `stitch`, `parallax`, `scaffold-hyperframes` and all motion, body and film commands run completely offline using local `Pillow`, `numpy`, and `ffmpeg`.
 - **No telemetry, no hidden network calls:** Network requests occur **only** if you explicitly invoke `generate` or `edit` with `--yes` and `GEMINI_API_KEY` set (or when `agy` runs its native `image-generator` subagent).
 - **Run tests locally:** `python3 -m unittest discover -s tests -v`
 

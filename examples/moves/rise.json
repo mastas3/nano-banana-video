@@ -1,0 +1,27 @@
+{
+  "name": "rise",
+  "about": "Gets up from the right knee: weight over the front foot, push, rear foot under the body.",
+  "fps": 60,
+  "frames": 54,
+  "entry": "knee-l",
+  "exit": "guard-l",
+  "core": [6, 40],
+  "mirror": "sword",
+  "link": true,
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 53},
+    {"foot": "r", "from": 0, "to": 22},
+    {"foot": "r", "from": 33, "to": 53}
+  ],
+  "keys": [
+    {"f": 0, "root": [0, 0.503, 0], "lean": 27, "twist": -16, "nod": -4, "ankle_l": [0.32, 0.075, 0.1], "ankle_r": [-0.44, 0.115, -0.12], "foot_l": 0, "foot_r": -18, "arm_l": [-46, -22, -8, -10], "arm_r": [-76, -30, 8, 6], "blade": -40, "blade_depth": -10},
+    {"f": 12, "root": [0.07, 0.515, 0], "lean": 40, "nod": 8, "arm_l": [-58, -30, -8, -12], "arm_r": [-100, -58, 4, 8], "blade": -34},
+    {"f": 22, "ankle_r": [-0.44, 0.115, -0.12], "foot_r": -18},
+    {"f": 26, "root": [0.09, 0.7, 0], "lean": 27, "arm_l": [-70, -14, -10, -16], "blade": -4},
+    {"f": 28, "ankle_r": [-0.36, 0.16, -0.12], "foot_r": -26},
+    {"f": 33, "ankle_r": [-0.3, 0.075, -0.12], "foot_r": 0},
+    {"f": 36, "root": [0.04, 0.785, 0], "lean": 11},
+    {"f": 48, "root": [0.02, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 53, "root": [0.02, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

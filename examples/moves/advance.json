@@ -1,0 +1,30 @@
+{
+  "name": "advance",
+  "about": "One fencing step forward: front foot, then rear foot, sword steady.",
+  "fps": 60,
+  "frames": 50,
+  "entry": "guard-l",
+  "exit": "guard-l",
+  "core": [5, 35],
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 7},
+    {"foot": "l", "from": 19, "to": 49},
+    {"foot": "r", "from": 0, "to": 21},
+    {"foot": "r", "from": 33, "to": 49}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 6, "root": [-0.02, 0.785, 0], "lean": 7},
+    {"f": 7, "ankle_l": [0.3, 0.075, 0.1], "foot_l": 0},
+    {"f": 12, "root": [0.05, 0.8, 0], "ankle_l": [0.48, 0.15, 0.1], "foot_l": 16, "arm_l": [-68, 4, -10, -18], "blade": 28},
+    {"f": 19, "root": [0.22, 0.772, 0], "lean": 13, "twist": -34, "ankle_l": [0.72, 0.075, 0.1], "foot_l": 0},
+    {"f": 21, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0},
+    {"f": 24, "ankle_r": [-0.279, 0.138, -0.12], "foot_r": -24},
+    {"f": 27, "root": [0.36, 0.785, 0], "ankle_r": [-0.1, 0.125, -0.12], "foot_r": -16, "arm_l": [-59, 18, -10, -18], "blade": 40},
+    {"f": 33, "ankle_r": [0.09999999999999998, 0.075, -0.12], "foot_r": 0},
+    {"f": 35, "root": [0.44, 0.776, 0], "lean": 11, "twist": -25, "arm_l": [-55, 22, -10, -18], "blade": 42},
+    {"f": 46, "root": [0.42, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 49, "root": [0.42, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

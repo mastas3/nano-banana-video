@@ -1,0 +1,23 @@
+{
+  "fps": 60, "frames": 1200, "width": 1280, "height": 720, "pixels_per_metre": 190, "origin": [370, 600], "camera_yaw": 14,
+  "actors": [
+    {"id": "red", "sword": true, "color": "#a04a4a", "trim": "#d8e6ff", "hair_color": "#30343f",
+     "moves": ["guard", "slash", "slash", "thrust", "parry", "step-back", "parry",
+               "step-back", "leap-back", "land", {"move": "advance", "repeat": 2}, "slash", "thrust", "parry-low",
+               "step-back", "guard"]},
+    {"id": "blue", "sword": true, "color": "#447d9e", "trim": "#ffd277", "hair_color": "#ffead0",
+     "moves": ["guard", "parry", "step-back", "parry", {"move": "step-back", "repeat": 2}, "parry-low",
+               "advance", "slash", "slash", "step-back", "parry", {"move": "step-back", "repeat": 2}, "parry-low",
+               "thrust", "step-back", "guard"]}
+  ],
+  "meet": [
+    {"a": "red.slash.hit", "b": "blue.parry.hit"},
+    {"a": "red.slash#2.hit", "b": "blue.parry#2.hit"},
+    {"a": "red.thrust.hit", "b": "blue.parry-low.hit"},
+    {"a": "blue.slash.hit", "b": "red.parry.hit"},
+    {"a": "blue.slash#2.hit", "b": "red.parry#2.hit"},
+    {"a": "red.slash#3.hit", "b": "blue.parry#3.hit"},
+    {"a": "red.thrust#2.hit", "b": "blue.parry-low#2.hit"},
+    {"a": "blue.thrust.hit", "b": "red.parry-low.hit"}
+  ]
+}

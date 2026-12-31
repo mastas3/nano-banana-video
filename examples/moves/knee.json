@@ -1,0 +1,28 @@
+{
+  "name": "knee",
+  "about": "Hit or spent: rocks back, folds and drops to the right knee, sword propping the body.",
+  "fps": 60,
+  "frames": 56,
+  "entry": "guard-l",
+  "exit": "knee-l",
+  "core": [4, 42],
+  "marks": {"hit": 4, "down": 25},
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 55},
+    {"foot": "r", "from": 0, "to": 10},
+    {"foot": "r", "from": 17, "to": 55}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 6, "root": [-0.045, 0.79, 0], "lean": -9, "twist": -6, "nod": 16, "arm_l": [-40, 34, 6, 4], "arm_r": [-96, -40, -10, 14], "blade": 62},
+    {"f": 10, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0},
+    {"f": 13, "ankle_r": [-0.4, 0.14, -0.12], "foot_r": -24},
+    {"f": 16, "root": [-0.04, 0.7, 0], "lean": 12, "nod": 2, "arm_l": [-58, 0, 0, -4], "blade": 20},
+    {"f": 17, "ankle_r": [-0.46, 0.115, -0.12], "foot_r": -18},
+    {"f": 25, "root": [-0.03, 0.495, 0], "lean": 33, "twist": -20, "nod": -16, "arm_l": [-54, -34, -8, -10], "arm_r": [-92, -48, 6, 8], "blade": -46, "blade_depth": -14},
+    {"f": 31, "root": [-0.02, 0.51, 0], "lean": 36, "nod": -22, "arm_l": [-56, -36, -8, -10], "arm_r": [-84, -38, 8, 6], "blade": -44},
+    {"f": 46, "root": [-0.02, 0.503, 0], "lean": 27, "twist": -16, "nod": -4, "arm_l": [-46, -22, -8, -10], "arm_r": [-76, -30, 8, 6], "blade": -40, "blade_depth": -10},
+    {"f": 55, "root": [-0.02, 0.503, 0], "lean": 27, "twist": -16, "nod": -4, "arm_l": [-46, -22, -8, -10], "arm_r": [-76, -30, 8, 6], "blade": -40, "blade_depth": -10}
+  ]
+}

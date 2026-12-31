@@ -1,10 +1,10 @@
 ---
 name: nano-banana-video
-description: Direct full-body animation, hair and cloth physics, complex multi-second motion, timed poses, two-link character rigs, binaural headphone sound, loops, stop-motion shorts, sprite-sheet animations, and 2.5D parallax scenes with Nano Banana 3 (`gemini-nano-banana-3`). Works natively in Antigravity (`agy`) via the built-in `image-generator` subagent (zero API key required), and supports Claude Code, Codex, and Cursor via an optional cost-gated `GEMINI_API_KEY` fallback. Use whenever the user asks to animate Nano Banana images, generate frame-by-frame videos or GIFs, slice and animate sprite sheets, split a flat scene into 2.5D parallax layers, or create material-swap, relighting, or surface-text stop-motion reels.
+description: Direct long films from a shot list, full-body animation with real weight, sword fights written as lists of moves, automatic cameras, drawings that follow a 3D figure, hair and cloth physics, complex multi-second motion, timed poses, two-link character rigs, binaural headphone sound, loops, stop-motion shorts, sprite-sheet animations, and 2.5D parallax scenes with Nano Banana 3 (`gemini-nano-banana-3`). Works natively in Antigravity (`agy`) via the built-in `image-generator` subagent (zero API key required), and supports Claude Code, Codex, and Cursor via an optional cost-gated `GEMINI_API_KEY` fallback. Use whenever the user asks to animate Nano Banana images, generate frame-by-frame videos or GIFs, slice and animate sprite sheets, split a flat scene into 2.5D parallax layers, or create material-swap, relighting, or surface-text stop-motion reels.
 license: MIT
 metadata:
   author: mastas3
-  version: 2.1.0
+  version: 2.2.0
 ---
 
 # Nano Banana Video
@@ -25,6 +25,25 @@ Turn **Nano Banana 3** (`gemini-nano-banana-3`) into a deterministic, flicker-co
 | **6. Continuous action** (`continuous`) | A gesture or walk that extends across several story beats | Reuse drawings throughout the shot | One clock across named sections |
 | **7. Mixed footage** (`hybrid`) | Local movie layers under, over or between drawings | Reuse approved footage | FFmpeg plus the same motion engine |
 | **8. Full body (`body`)** | A planted stance, sword swing, airborne counter or fabric settling after a stop | Optional plate and profile PNGs | 3D joints, hair, cloth panels, MP4 preview and NPZ export |
+| **9. Long film (`film`)** | Several shots, minutes of footage, cues tied to voice or sound | Whatever its shots need | Cached shots from modes 5–8, drawn in parallel and joined exactly |
+
+### Long and complex work
+
+Anything beyond one continuous take is a **film file**: a list of shots, each pointing at a `motion`, `body` or video plan. Never write a custom renderer for it. Read the guide for each part you use.
+
+| Need | Use | Guide |
+|---|---|---|
+| Many shots, quick re-renders after an edit | `film` (add `--status` to see what will be drawn) | `references/film.md` |
+| Timing such as "the strike lands 0.2 s after the word" | `timeline`, or a `timeline` in the film file | `references/film.md` |
+| Walks, fights, long choreography | `moves expand`, with `meet` for blades that must touch and `timeline` for blows on a cue | `references/moves.md` |
+| Jumps and steps with weight | `"dynamics": {}` on the actor | `references/dynamics.md` |
+| Keep everyone in frame | `"camera": "auto"` on the scene. For a close-up by hand set `"camera": null` on that shot | `references/camera.md` |
+| A drawn character on the 3D figure (experimental) | `poses`, then `"drawings"` on the actor | `references/drawings.md` |
+| Find shots where a character changed | `drift`. It cannot judge faces, so check those by eye | `references/drift.md` |
+
+1. Block the film with plain figures and approve timing and framing before you generate any art.
+2. Generate the character sheet, approve it, then the pose drawings. Run `drift` on the drawings before they enter the film. When a render asks for another drawing, add that frame with `poses --add`.
+3. Render, look at every cut and every contact at full size, change one shot, render again.
 
 For full-body motion, read **`references/body.md`**. Start with `examples/body.json` and set the contact poses in world space. Use the `body` command directly with this scene format. Use separate locks, a scarf and coat panels as needed. Check reach, strain and intersections. Bake each continuous shot in order before rendering multiple angles.
 
@@ -102,6 +121,10 @@ Fix issues before final render:
 # 3D performance and simulated fabric
 python3 <SKILL_DIR>/scripts/nb3_video.py body <SKILL_DIR>/examples/body.json \
   -o out/body.mp4 --report out/body.json --tracks out/body.npz
+
+# A fight written as moves, then a film made of cached shots
+python3 <SKILL_DIR>/scripts/nb3_video.py moves expand <SKILL_DIR>/examples/duel.json -o out/duel.json
+python3 <SKILL_DIR>/scripts/nb3_video.py film <project_dir>/film.json -o <project_dir>/out/film.mp4
 
 # Named beats and independent actors on one timeline. Add --audio for an approved mix.
 python3 <SKILL_DIR>/scripts/nb3_video.py continuous <project_dir>/scene.json \

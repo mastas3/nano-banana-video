@@ -1,0 +1,39 @@
+{
+  "name": "slash",
+  "about": "Lunging downward cut from behind the shoulder. The rear foot follows through.",
+  "fps": 60,
+  "frames": 74,
+  "entry": "guard-l",
+  "exit": "guard-l",
+  "core": [8, 58],
+  "marks": {"hit": 31, "low": 46},
+  "mirror": "sword",
+  "contacts": [
+    {"foot": "l", "from": 0, "to": 18},
+    {"foot": "l", "from": 31, "to": 73},
+    {"foot": "r", "from": 0, "to": 32},
+    {"foot": "r", "from": 46, "to": 73}
+  ],
+  "keys": [
+    {"f": 0, "root": [0.0, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "ankle_l": [0.3, 0.075, 0.1], "ankle_r": [-0.32, 0.075, -0.12], "foot_l": 0, "foot_r": 0, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 14, "root": [-0.075, 0.77, 0], "lean": 0, "twist": 24, "nod": 6, "arm_l": [84, 142, -2, -8], "arm_r": [-70, -8, 14, 10], "blade": 196, "blade_depth": 6},
+    {"f": 18, "ankle_l": [0.3, 0.075, 0.1], "foot_l": 0},
+    {"f": 19, "root": [-0.06, 0.76, 0], "lean": 2, "twist": 29, "nod": 7, "arm_l": [94, 155, -2, -10], "arm_r": [-64, 0, 14, 10], "blade": 219, "blade_depth": 8},
+    {"f": 23, "arm_l": [89, 142, -3, -11], "blade": 204},
+    {"f": 24, "ankle_l": [0.5, 0.17, 0.1], "foot_l": 12},
+    {"f": 25, "root": [0.045, 0.765, 0], "lean": 10, "twist": 15},
+    {"f": 26, "arm_l": [70, 106, -5, -13], "blade": 158},
+    {"f": 28, "twist": 0, "blade_depth": 2},
+    {"f": 29, "arm_l": [39, 56, -8, -15], "blade": 86},
+    {"f": 31, "root": [0.185, 0.732, 0], "lean": 21, "twist": -16, "nod": 7, "ankle_l": [0.74, 0.075, 0.1], "foot_l": 0, "arm_l": [16, 24, -10, -16], "arm_r": [-118, -86, 0, 10], "blade": 36, "blade_depth": -4},
+    {"f": 32, "ankle_r": [-0.32, 0.075, -0.12], "foot_r": 0},
+    {"f": 34, "arm_l": [-20, -22, -14, -20], "blade": -4, "blade_depth": -14},
+    {"f": 36, "ankle_r": [-0.221, 0.176, -0.12], "foot_r": -46},
+    {"f": 39, "root": [0.37, 0.67, 0], "lean": 31, "twist": -40, "nod": 12, "arm_l": [-54, -72, -18, -26], "arm_r": [-166, -146, -14, 0], "blade": -26, "blade_depth": -30},
+    {"f": 41, "ankle_r": [0.0, 0.14, -0.12], "foot_r": -24},
+    {"f": 46, "root": [0.455, 0.668, 0], "lean": 29, "twist": -42, "nod": 11, "ankle_r": [0.12, 0.075, -0.12], "foot_r": 0, "arm_l": [-58, -74, -18, -26], "arm_r": [-168, -150, -14, 0], "blade": -30, "blade_depth": -32},
+    {"f": 57, "lean": 16, "twist": -34, "arm_l": [-62, -26, -14, -22], "arm_r": [-150, -100, -10, 10], "blade": 10, "blade_depth": -16},
+    {"f": 68, "root": [0.44, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6},
+    {"f": 73, "root": [0.44, 0.8, 0.0], "lean": 9, "twist": -28, "nod": 3, "arm_l": [-62, 14, -10, -18], "arm_r": [-140, -78, -10, 14], "blade": 36, "blade_depth": -6}
+  ]
+}

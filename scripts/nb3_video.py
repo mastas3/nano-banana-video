@@ -14,6 +14,7 @@ Optional for `generate`/`edit`: google-genai. Optional for `spatial`: scipy and 
 from __future__ import annotations
 
 import argparse
+import importlib
 import glob
 import json
 import math
@@ -21,7 +22,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections import deque
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -36,6 +36,8 @@ try:
     import numpy as np
 except ImportError:
     np = None
+
+from nb3_encode import TICK_RATE, FrameWriter, crossfade_frames, crossfade_timing, decode_frames
 
 
 NB3_MODEL_ID = "gemini-nano-banana-3"
@@ -741,6 +743,9 @@ def cmd_contact_sheet(args: argparse.Namespace) -> None:
     print(f"Saved contact sheet ({len(files)} frames, {cols}x{rows}) -> {dst}")
 
 
+H264_ARGS = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart"]
+
+
 def cmd_stitch(args: argparse.Namespace) -> None:
     files = collect_images(args.inputs)
     if not files:
@@ -780,94 +785,67 @@ def cmd_stitch(args: argparse.Namespace) -> None:
     out_mp4 = Path(args.output).expanduser().resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="nb3_stitch_") as tmp:
-        tmp_dir = Path(tmp)
-        prepared: List[Path] = []
-        for fp in seq:
-            im = Image.open(fp).convert("RGBA")
-            if bg_img is not None:
-                canvas = bg_img.resize((out_w, out_h), Image.Resampling.LANCZOS).copy()
-            else:
-                canvas = Image.new("RGBA", (out_w, out_h), (*bg_rgb, 255))
-
-            scale = min(out_w / im.width, out_h / im.height)
-            nw = max(1, int(round(im.width * scale)))
-            nh = max(1, int(round(im.height * scale)))
-            resized = im.resize((nw, nh), Image.Resampling.LANCZOS)
-            ox = (out_w - nw) // 2
-            oy = (out_h - nh) // 2
-            canvas.alpha_composite(resized, (ox, oy))
-
-            repeat_count = max(1, args.hold) if args.crossfade <= 0 else 1
-            for _ in range(repeat_count):
-                out_frame = tmp_dir / f"f_{len(prepared) + 1:05d}.png"
-                canvas.convert("RGB").save(out_frame, "PNG")
-                prepared.append(out_frame)
-
-        out_fps = args.out_fps or max(24, int(round(args.fps)))
-
-        if args.crossfade > 0 and len(prepared) > 1:
-            frame_dur = (1.0 / args.fps) * max(1, args.hold)
-            xf = min(args.crossfade, frame_dur * 0.45)
-            cmd = ["ffmpeg", "-y"]
-            for p in prepared:
-                cmd += ["-loop", "1", "-t", f"{frame_dur:.4f}", "-i", str(p)]
-            filters = []
-            prev = "[0:v]"
-            offset = frame_dur - xf
-            for i in range(1, len(prepared)):
-                nxt = f"[{i}:v]"
-                lbl = f"[v{i}]" if i < len(prepared) - 1 else "[vout]"
-                filters.append(f"{prev}{nxt}xfade=transition=fade:duration={xf:.4f}:offset={offset:.4f}{lbl}")
-                prev = lbl
-                offset += frame_dur - xf
-            cmd += [
-                "-filter_complex", ";".join(filters),
-                "-map", "[vout]",
-                "-r", str(out_fps),
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
-                str(out_mp4),
-            ]
+    def prepare(fp: Path) -> Image.Image:
+        im = Image.open(fp).convert("RGBA")
+        if bg_img is not None:
+            canvas = bg_img.resize((out_w, out_h), Image.Resampling.LANCZOS).copy()
         else:
-            vf_parts = []
+            canvas = Image.new("RGBA", (out_w, out_h), (*bg_rgb, 255))
+
+        scale = min(out_w / im.width, out_h / im.height)
+        nw = max(1, int(round(im.width * scale)))
+        nh = max(1, int(round(im.height * scale)))
+        resized = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        ox = (out_w - nw) // 2
+        oy = (out_h - nh) // 2
+        canvas.alpha_composite(resized, (ox, oy))
+        return canvas.convert("RGB")
+
+    out_fps = args.out_fps or max(24, int(round(args.fps)))
+    hold, fade = max(1, args.hold), 0
+    if args.crossfade > 0 and len(seq) > 1:
+        frame_dur = (1.0 / args.fps) * max(1, args.hold)
+        xf = min(args.crossfade, frame_dur * 0.45)
+        ticks, fade, offsets = crossfade_timing(len(seq), frame_dur, xf)
+
+    if fade:
+        frames = crossfade_frames(map(prepare, seq), ticks, fade, offsets)
+        # gbrp is the format the old xfade filter blended and converted from.
+        writer = FrameWriter(out_mp4, TICK_RATE, ["-r", str(out_fps), *H264_ARGS], pix_fmt="gbrp")
+    else:
+        # A fade shorter than one tick cannot be shown, so it is a hard cut.
+        if args.crossfade > 0 and len(seq) == 1:
+            hold = 1
+        frames = (still for still in map(prepare, seq) for _ in range(hold))
+        vf_parts = []
+        if args.crossfade <= 0 or len(seq) == 1:
             if args.interpolate and args.interpolate > args.fps:
-                vf_parts.append(
-                    f"minterpolate=fps={args.interpolate}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
-                )
+                vf_parts = [
+                    "-vf",
+                    f"minterpolate=fps={args.interpolate}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
+                ]
                 out_fps = args.interpolate
-            cmd = [
-                "ffmpeg", "-y",
-                "-framerate", str(args.fps),
-                "-i", str(tmp_dir / "f_%05d.png"),
-            ]
-            if vf_parts:
-                cmd += ["-vf", ",".join(vf_parts)]
-            cmd += [
-                "-r", str(out_fps),
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
-                str(out_mp4),
-            ]
+        writer = FrameWriter(out_mp4, args.fps, [*vf_parts, "-r", str(out_fps), *H264_ARGS])
 
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            print("FFmpeg error:\n" + res.stderr, file=sys.stderr)
-            sys.exit(res.returncode)
+    with writer:
+        for frame in frames:
+            writer.write(frame)
 
-        if args.gif:
-            gif_path = Path(args.gif).expanduser().resolve()
-            gif_path.parent.mkdir(parents=True, exist_ok=True)
-            gif_fps = min(15, max(4, int(round(args.fps)))) if args.crossfade <= 0 else min(18, out_fps)
-            gif_w = min(args.gif_width, out_w)
-            gif_cmd = [
-                "ffmpeg", "-y", "-i", str(out_mp4),
-                "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer",
-                str(gif_path),
-            ]
-            gres = subprocess.run(gif_cmd, capture_output=True, text=True)
-            if gres.returncode != 0:
-                print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
-                sys.exit(gres.returncode)
-            print(f"Saved GIF -> {gif_path}")
+    if args.gif:
+        gif_path = Path(args.gif).expanduser().resolve()
+        gif_path.parent.mkdir(parents=True, exist_ok=True)
+        gif_fps = min(15, max(4, int(round(args.fps)))) if args.crossfade <= 0 else min(18, out_fps)
+        gif_w = min(args.gif_width, out_w)
+        gif_cmd = [
+            "ffmpeg", "-y", "-i", str(out_mp4),
+            "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer",
+            str(gif_path),
+        ]
+        gres = subprocess.run(gif_cmd, capture_output=True, text=True)
+        if gres.returncode != 0:
+            print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
+            sys.exit(gres.returncode)
+        print(f"Saved GIF -> {gif_path}")
 
     print(f"Rendered MP4 ({len(seq)} source frames @ {args.fps}fps -> {out_fps}fps) -> {out_mp4}")
 
@@ -900,8 +878,7 @@ def cmd_parallax(args: argparse.Namespace) -> None:
     out_mp4 = Path(args.output).expanduser().resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="nb3_parallax_") as tmp:
-        tmp_dir = Path(tmp)
+    with FrameWriter(out_mp4, fps, H264_ARGS) as writer:
         for fi in range(total_frames):
             t = fi / total_frames
             if args.seamless_loop:
@@ -933,36 +910,23 @@ def cmd_parallax(args: argparse.Namespace) -> None:
                 oy = min(0, max(out_h - sh, oy))
                 canvas.alpha_composite(scaled, (ox, oy))
 
-            frame_path = tmp_dir / f"p_{fi + 1:05d}.png"
-            canvas.convert("RGB").save(frame_path, "PNG")
+            writer.write(canvas.convert("RGB"))
 
-        cmd = [
-            "ffmpeg", "-y",
-            "-framerate", str(fps),
-            "-i", str(tmp_dir / "p_%05d.png"),
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
-            str(out_mp4),
+    if args.gif:
+        gif_path = Path(args.gif).expanduser().resolve()
+        gif_path.parent.mkdir(parents=True, exist_ok=True)
+        gif_fps = min(18, fps)
+        gif_w = min(args.gif_width, out_w)
+        gif_cmd = [
+            "ffmpeg", "-y", "-i", str(out_mp4),
+            "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer",
+            str(gif_path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            print("FFmpeg error:\n" + res.stderr, file=sys.stderr)
-            sys.exit(res.returncode)
-
-        if args.gif:
-            gif_path = Path(args.gif).expanduser().resolve()
-            gif_path.parent.mkdir(parents=True, exist_ok=True)
-            gif_fps = min(18, fps)
-            gif_w = min(args.gif_width, out_w)
-            gif_cmd = [
-                "ffmpeg", "-y", "-i", str(out_mp4),
-                "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer",
-                str(gif_path),
-            ]
-            gres = subprocess.run(gif_cmd, capture_output=True, text=True)
-            if gres.returncode != 0:
-                print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
-                sys.exit(gres.returncode)
-            print(f"Saved parallax GIF -> {gif_path}")
+        gres = subprocess.run(gif_cmd, capture_output=True, text=True)
+        if gres.returncode != 0:
+            print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
+            sys.exit(gres.returncode)
+        print(f"Saved parallax GIF -> {gif_path}")
 
     print(f"Rendered 2.5D parallax MP4 ({n_layers} layers, {total_frames} frames @ {fps}fps) -> {out_mp4}")
 
@@ -1478,40 +1442,33 @@ def cmd_caption(args: argparse.Namespace) -> None:
     num, _, den = probe.stdout.strip().partition("/")
     fps = float(num) / float(den or 1) if num else 24.0
 
-    with tempfile.TemporaryDirectory(prefix="nb3_cap_") as tmp:
-        tmp_dir = Path(tmp)
-        raw_dir = tmp_dir / "in"
-        out_dir = tmp_dir / "out"
-        raw_dir.mkdir()
-        out_dir.mkdir()
+    if vid_out == vid_in:
+        print(f"FFmpeg caption mux error:\n{vid_out} is the input; choose another output.", file=sys.stderr)
+        sys.exit(1)
 
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", str(vid_in), str(raw_dir / "f_%05d.png")],
-            check=True, capture_output=True,
-        )
-        frames = sorted(raw_dir.glob("f_*.png"))
-        for idx, fp in enumerate(frames):
-            cur_t = idx / fps
-            im = Image.open(fp).convert("RGB")
-            im = _draw_caption_overlay(im, cur_t, segments, style=args.style)
-            im.save(out_dir / fp.name, "PNG")
+    # Sound that is longer than the picture is cut. Sound that is shorter must not cut the picture.
+    ends = {}
+    for kind in ("v", "a"):
+        found = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", f"{kind}:0", "-show_entries", "stream=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(vid_in)], capture_output=True, text=True)
+        try:
+            ends[kind] = float(found.stdout.split()[0])
+        except (IndexError, ValueError):
+            ends[kind] = 0.0
+    cut = ["-shortest"] if ends["a"] >= ends["v"] > 0 else []
 
-        # Re-encode video and copy original audio stream if present
-        cmd = [
-            "ffmpeg", "-y",
-            "-framerate", f"{fps:.6f}",
-            "-i", str(out_dir / "f_%05d.png"),
-            "-i", str(vid_in),
-            "-map", "0:v:0", "-map", "1:a?",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-            "-c:a", "copy", "-shortest", "-movflags", "+faststart",
-            str(vid_out),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            print("FFmpeg caption mux error:\n" + res.stderr, file=sys.stderr)
-            sys.exit(res.returncode)
-    print(f"Burned {len(segments)} '{args.style}' captions across {len(frames)} frames -> {vid_out}")
+    # Re-encode video and copy original audio stream if present
+    mux_args = [
+        "-i", str(vid_in),
+        "-map", "0:v:0", "-map", "1:a?",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+        "-c:a", "copy", *cut, "-movflags", "+faststart",
+    ]
+    with FrameWriter(vid_out, f"{fps:.6f}", mux_args, label="FFmpeg caption mux error") as writer:
+        for idx, im in enumerate(decode_frames(vid_in)):
+            writer.write(_draw_caption_overlay(im, idx / fps, segments, style=args.style))
+    print(f"Burned {len(segments)} '{args.style}' captions across {writer.count} frames -> {vid_out}")
 
 
 def cmd_cinema(args: argparse.Namespace) -> None:
@@ -1549,109 +1506,92 @@ def cmd_cinema(args: argparse.Namespace) -> None:
     out_mp4 = Path(args.output).expanduser().resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    # Render each shot into an in-memory frame sequence, then stitch transitions
-    rendered_shots: List[Tuple[List[Image.Image], str]] = []
-    global_fi = 0
-    for s_idx, shot in enumerate(shots):
-        img_path = Path(shot["image"])
-        if not img_path.is_absolute():
-            img_path = (base_dir / img_path).resolve()
-        im = Image.open(img_path).convert("RGB")
+    # Render frames in order and encode each as soon as no later transition can change it
+    with FrameWriter(out_mp4, fps, H264_ARGS) as writer:
 
-        dur = float(shot.get("duration", 1.2)) * dur_scale
-        n_frames = max(2, int(round(dur * fps)))
-        camera = shot.get("camera", "dolly-in")
-        zoom_from = float(shot.get("zoom_from", 1.06 if camera != "dolly-out" else 1.24))
-        zoom_to = float(shot.get("zoom_to", 1.22 if camera != "dolly-out" else 1.06))
-        tilt_from = float(shot.get("tilt_from", 0.0))
-        tilt_to = float(shot.get("tilt_to", 0.0))
-        fx = list(shot.get("fx", []))
-        shake_amp = float(shot.get("shake", 8.0 if "shake" in fx else 0.0))
-        transition = shot.get("transition", "cut")
-
-        frames: List[Image.Image] = []
-        for fi in range(n_frames):
-            t = fi / max(1, n_frames - 1)
-            cam_im = _render_camera_frame(
-                im, out_w, out_h, t, camera, zoom_from, zoom_to, tilt_from, tilt_to, shake_amp, global_fi
-            )
-            fx_im = _apply_cinema_fx(cam_im, fx, t, global_fi, s_idx)
-            frames.append(fx_im)
-            global_fi += 1
-
-        rendered_shots.append((frames, transition))
-
-    # Assemble final frames with transitions
-    final_frames: List[Image.Image] = []
-    for idx, (frames, transition) in enumerate(rendered_shots):
-        if idx == 0:
-            final_frames.extend(frames)
-            continue
-
-        prev_trans = rendered_shots[idx - 1][1]
-        if prev_trans in ("whip-left", "whip-right", "whip-up") and len(final_frames) >= 4 and len(frames) >= 4:
-            overlap = 4
-            tail = final_frames[-overlap:]
-            final_frames = final_frames[:-overlap]
-            head = frames[:overlap]
-            for k in range(overlap):
-                u = (k + 1) / (overlap + 1)
-                final_frames.append(_blend_whip_transition(tail[k], head[k], prev_trans, u))
-            final_frames.extend(frames[overlap:])
-        elif prev_trans == "crossfade" and len(final_frames) >= 6 and len(frames) >= 6:
-            overlap = 6
-            tail = final_frames[-overlap:]
-            final_frames = final_frames[:-overlap]
-            head = frames[:overlap]
-            for k in range(overlap):
-                alpha = (k + 1) / (overlap + 1)
-                final_frames.append(Image.blend(tail[k], head[k], alpha))
-            final_frames.extend(frames[overlap:])
-        elif prev_trans == "flash" and len(final_frames) >= 2 and len(frames) >= 2:
-            white = Image.new("RGB", (out_w, out_h), (255, 255, 255))
-            final_frames[-1] = Image.blend(final_frames[-1], white, 0.72)
-            frames[0] = Image.blend(frames[0], white, 0.78)
-            frames[1] = Image.blend(frames[1], white, 0.35)
-            final_frames.extend(frames)
-        else:
-            final_frames.extend(frames)
-
-    with tempfile.TemporaryDirectory(prefix="nb3_cinema_") as tmp:
-        tmp_dir = Path(tmp)
-        for i, fr in enumerate(final_frames, 1):
+        def emit(frame: Image.Image) -> None:
             if captions_segs:
-                fr = _draw_caption_overlay(fr, (i - 1) / max(1.0, float(fps)), captions_segs, style=cap_style)
-            fr.save(tmp_dir / f"c_{i:05d}.png", "PNG")
+                cur_t = writer.count / max(1.0, float(fps))
+                frame = _draw_caption_overlay(frame, cur_t, captions_segs, style=cap_style)
+            writer.write(frame)
 
-        cmd = [
-            "ffmpeg", "-y",
-            "-framerate", str(fps),
-            "-i", str(tmp_dir / "c_%05d.png"),
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
-            str(out_mp4),
+        # The last frames so far; a transition reaches back at most 6
+        tail: deque[Image.Image] = deque()
+        prev_trans = "cut"
+        global_fi = 0
+        for s_idx, shot in enumerate(shots):
+            img_path = Path(shot["image"])
+            if not img_path.is_absolute():
+                img_path = (base_dir / img_path).resolve()
+            im = Image.open(img_path).convert("RGB")
+
+            dur = float(shot.get("duration", 1.2)) * dur_scale
+            n_frames = max(2, int(round(dur * fps)))
+            camera = shot.get("camera", "dolly-in")
+            zoom_from = float(shot.get("zoom_from", 1.06 if camera != "dolly-out" else 1.24))
+            zoom_to = float(shot.get("zoom_to", 1.22 if camera != "dolly-out" else 1.06))
+            tilt_from = float(shot.get("tilt_from", 0.0))
+            tilt_to = float(shot.get("tilt_to", 0.0))
+            fx = list(shot.get("fx", []))
+            shake_amp = float(shot.get("shake", 8.0 if "shake" in fx else 0.0))
+
+            # Too few frames on either side of a transition falls through to a hard cut
+            overlap = 0
+            if prev_trans in ("whip-left", "whip-right", "whip-up"):
+                overlap = 4
+            elif prev_trans == "crossfade":
+                overlap = 6
+            if len(tail) < overlap or n_frames < overlap:
+                overlap = 0
+            flash = prev_trans == "flash" and len(tail) >= 2
+            if flash:
+                white = Image.new("RGB", (out_w, out_h), (255, 255, 255))
+                tail[-1] = Image.blend(tail[-1], white, 0.72)
+            join = len(tail) - overlap
+
+            for fi in range(n_frames):
+                t = fi / max(1, n_frames - 1)
+                cam_im = _render_camera_frame(
+                    im, out_w, out_h, t, camera, zoom_from, zoom_to, tilt_from, tilt_to, shake_amp, global_fi
+                )
+                frame = _apply_cinema_fx(cam_im, fx, t, global_fi, s_idx)
+                global_fi += 1
+
+                if fi < overlap:
+                    u = (fi + 1) / (overlap + 1)
+                    if prev_trans == "crossfade":
+                        tail[join + fi] = Image.blend(tail[join + fi], frame, u)
+                    else:
+                        tail[join + fi] = _blend_whip_transition(tail[join + fi], frame, prev_trans, u)
+                    continue
+                if flash and fi < 2:
+                    frame = Image.blend(frame, white, 0.78 if fi == 0 else 0.35)
+                tail.append(frame)
+                if len(tail) > 6:
+                    emit(tail.popleft())
+
+            prev_trans = shot.get("transition", "cut")
+
+        while tail:
+            emit(tail.popleft())
+
+    if args.gif:
+        gif_path = Path(args.gif).expanduser().resolve()
+        gif_path.parent.mkdir(parents=True, exist_ok=True)
+        gif_fps = min(args.gif_fps, fps)
+        gif_w = min(args.gif_width, out_w)
+        gif_cmd = [
+            "ffmpeg", "-y", "-i", str(out_mp4),
+            "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=192:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
+            str(gif_path),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            print("FFmpeg error:\n" + res.stderr, file=sys.stderr)
-            sys.exit(res.returncode)
+        gres = subprocess.run(gif_cmd, capture_output=True, text=True)
+        if gres.returncode != 0:
+            print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
+            sys.exit(gres.returncode)
+        print(f"Saved cinema GIF -> {gif_path}")
 
-        if args.gif:
-            gif_path = Path(args.gif).expanduser().resolve()
-            gif_path.parent.mkdir(parents=True, exist_ok=True)
-            gif_fps = min(args.gif_fps, fps)
-            gif_w = min(args.gif_width, out_w)
-            gif_cmd = [
-                "ffmpeg", "-y", "-i", str(out_mp4),
-                "-vf", f"fps={gif_fps},scale={gif_w}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=192:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
-                str(gif_path),
-            ]
-            gres = subprocess.run(gif_cmd, capture_output=True, text=True)
-            if gres.returncode != 0:
-                print("FFmpeg GIF error:\n" + gres.stderr, file=sys.stderr)
-                sys.exit(gres.returncode)
-            print(f"Saved cinema GIF -> {gif_path}")
-
-    print(f"Rendered cinema short ({len(shots)} shots, {len(final_frames)} frames @ {fps}fps) -> {out_mp4}")
+    print(f"Rendered cinema short ({len(shots)} shots, {writer.count} frames @ {fps}fps) -> {out_mp4}")
 
 
 def cmd_scaffold_hyperframes(args: argparse.Namespace) -> None:
@@ -1889,14 +1829,49 @@ def cmd_spatial(args: argparse.Namespace) -> None:
     command(args)
 
 
+def _plain(name, run):
+    """Turn mistakes in a scene into one readable line."""
+
+    def call(args: argparse.Namespace) -> None:
+        try:
+            run(args)
+        except KeyError as err:
+            raise SystemExit(f"{name}: missing field {err}") from err
+        except (ValueError, TypeError, OSError) as err:
+            raise SystemExit(f"{name}: {err}") from err
+    return call
+
+
 def cmd_body(args: argparse.Namespace) -> None:
     from nb3_stage import command
-    command(args)
+    _plain("body", command)(args)
 
 
 def cmd_motion(args: argparse.Namespace) -> None:
     from nb3_motion import command
     command(args)
+
+
+# Commands that live in their own files and need NumPy.
+STUDIO = ("timeline", "film", "dynamics", "camera", "poses", "drawn", "drift", "moves")
+
+
+def _add_studio(sub) -> None:
+    """Register the studio commands. Without NumPy they say so, and the rest keeps working."""
+
+    def absent(name):
+        def call(_args: argparse.Namespace) -> None:
+            raise SystemExit(f"{name} requires numpy. Install: pip install numpy")
+        return call
+
+    for name in STUDIO:
+        if np is None:
+            p = sub.add_parser(name, help="Needs numpy", add_help=False)
+            p.add_argument("rest", nargs=argparse.REMAINDER)
+            p.set_defaults(func=absent(name))
+            continue
+        p = importlib.import_module(f"nb3_{name}").add_parser(sub)
+        p.set_defaults(func=_plain(name, p.get_default("func")))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2087,6 +2062,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_hf.add_argument("--sprite-fps", type=float, default=8.0)
     p_hf.set_defaults(func=cmd_scaffold_hyperframes)
 
+    _add_studio(sub)
     return p
 
 

@@ -128,3 +128,11 @@ Streaming, timeline and film graph, camera, dynamics, drawings, drift. Then `bod
 - Changing one shot in a film re-renders one shot; the rest come from cache.
 - The fencer's flight stays within 0.5 m/s2 of the requested gravity with feet planted to 1 mm.
 - A private 31 second fight can be described with scene files and far less custom code.
+
+## What changed while building
+
+- **Hang time.** Authored timing is kept, so a lower `gravity` flattens a jump. Hang time needs more frames and a lower `gravity` together.
+- **Parts, not shots.** The film cache works on parts of up to 60 frames, or 240 with video. An edit draws only the parts it touches.
+- **Crossfaded `stitch`.** Earlier versions dropped images at some frame rates. Every image is kept now, so the frame count differs there.
+- **Moves.** The move library was added after this document. It places the hits of a fight after the weight pass, because weight applied to a finished fight pulls the blades apart.
+- **Drawings** work for turns of up to about 30 degrees per drawing. Beyond that the tool asks for another drawing.

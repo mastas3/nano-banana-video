@@ -239,7 +239,7 @@ class Round(unittest.TestCase):
     def test_both_drawings_put_joints_on_the_same_targets_at_a_change(self):
         drawn = load_drawings(self.folder / "poses.json", PPM)
         for k in (0, 1):
-            puppet = drawn.puppet(k)
+            puppet = drawn.build(k, 0)
             _, miss = puppet.pose(marks(self.seq[10]))
             self.assertLess(max(miss.values()), 0.5)
 
@@ -258,7 +258,7 @@ class Round(unittest.TestCase):
         self.assertIn("faces another way", report["ask"])
         rows = [paint_actor(Image.new("RGB", SIZE), drawn, t, self.seq[t], view, YAW) for t in (3, 4)]
         self.assertEqual(summary(rows)["asks"], [])
-        self.assertEqual([a["from"] for a in summary([*rows, report])["asks"]], [2])
+        self.assertEqual([a["from"] for a in summary([*rows, report])["asks"]], [4])
 
     def test_fit_finds_a_shifted_and_smaller_drawing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -275,7 +275,8 @@ class Round(unittest.TestCase):
             (folder / "poses.json").write_text(json.dumps(sheet))
             drawn = load_drawings(folder / "poses.json", PPM)
             before = {n: np.array(p) for n, p in sheet["drawings"][0]["marks"].items()}
-            self.assertEqual(len(adjust(drawn)), 2)
+            lines, poor = adjust(drawn)
+            self.assertEqual((len(lines), poor), (2, []))
             after = drawn.sheet["drawings"][0]["marks"]
             for name, p in before.items():
                 self.assertLess(np.hypot(*(p * 330 / 384 + [40, 12] - after[name])), 7, name)
@@ -321,7 +322,7 @@ class Round(unittest.TestCase):
         report = render(plan, self.folder / "poses.json", out)
         self.assertEqual(report["frames"], 20)
         self.assertGreater(out.stat().st_size, 1000)
-        with self.assertRaisesRegex(ValueError, "not an input"):
+        with self.assertRaisesRegex(ValueError, "would replace"):
             render(plan, self.folder / "poses.json", self.folder / "poses.json")
 
 

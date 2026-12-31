@@ -12,9 +12,10 @@ python3 scripts/nb3_video.py poses scene.json -o sheet --tolerance 10 --require 
   --character "a young fencer in a teal jacket"
 
 # 2. Draw. Make one neutral side view of the character first and approve it. Then, for every
-#    pose_NN_fFFFF.png, give the image tool that picture first, the character second, and the
-#    words of pose_NN_fFFFF.txt. Look at the first result before you make the others. Key the result and save it under the same name in sheet/drawn/.
-python3 scripts/nb3_video.py chroma-key raw/pose_00.jpg sheet/drawn/pose_00_f0009.png --color auto
+#    pose_fNNNN.png (NNNN is the frame), give the image tool that picture first, the character
+#    second, and the words of pose_fNNNN.txt. Look at the first result before you make the others.
+#    Key the result and save it under the same name in sheet/drawn/.
+python3 scripts/nb3_video.py chroma-key raw/f0009.jpg sheet/drawn/pose_f0009.png --color auto
 
 # 3. Lay the marks over the drawings and look at them.
 python3 scripts/nb3_video.py drawn sheet/poses.json --fit --check sheet/check.png
@@ -25,11 +26,31 @@ python3 scripts/nb3_video.py drawn sheet/poses.json --plan scene.json -o out/her
 
 Use `--tracks body.npz` in steps 1 and 4 when the motion comes from saved tracks. Choose `--count`
 for a fixed number of drawings, `--reuse` for walks and other cycles, `--hold` for the shortest time
-on one drawing. `--require` names frames that must be drawn themselves, such as contacts.
+on one drawing (4 frames unless you say otherwise). `--require` names frames that must be drawn
+themselves, such as contacts. A fast hit may not allow 4 frames on its drawing. The error then names the
+frame and the `--hold` or `--tolerance` that works.
 
 In a body scene, `"drawings": "sheet/poses.json"` on the actor replaces the mannequin. Cloth, sword,
 plate, `"camera": "auto"`, `dynamics` and film files work as usual. Apply `dynamics` before step 1, for
 example with the `dynamics` command, so the drawings are made for the corrected motion.
+
+## Add drawings, or change the motion
+
+```bash
+python3 scripts/nb3_video.py poses scene.json -o sheet --add 62 118   # also draw these frames
+python3 scripts/nb3_video.py poses scene.json -o sheet --add          # only compare with the scene
+```
+
+`--add` keeps every drawing whose pose is unchanged, with its marks, `size` and `order`, and lists what is
+left to draw. It uses the drawings of the sheet plus the new frames and picks no others. Moving the whole
+actor changes no pose. If a joint moved by more than 5 mm against the pelvis, the output says that the
+pose of that frame changed and asks for a new drawing under a new name, `pose_f0062_2.png`. The old
+picture stays on disk, and the old sheet with its marks is copied to `poses_before_1.json`. A drawing is
+only compared with its own frame, so after a change of timing the frames count as changed.
+
+`--redo` chooses again from the start, with `--count` or `--tolerance`. Finished drawings of unchanged
+poses stay in the sheet, even when the new choice does not use them. Sheets with the older names
+(`pose_03_f0092.png`) still work, because the sheet stores the names.
 
 ## Check each drawing
 
@@ -41,9 +62,11 @@ example with the `dynamics` command, so the drawings are made for the corrected 
 
 ## Mark the joints
 
-`marks` in `poses.json` holds `[x, y]` for 23 joints, in pixels of a picture of the listed `size`.
+`marks` in `poses.json` holds `[x, y]` for 21 joints, in pixels of a picture of the listed `size`.
 The drawing may have any resolution with the same shape. `--fit` shifts and scales all marks together
-from the silhouettes. It starts from the reference each time, so run it before correcting by hand.
+from the silhouettes. Marks that you corrected stay as they are, `--fit --force` replaces them. A
+drawing that overlaps its reference by less than 0.65 is not fitted, because it probably shows another
+pose (right ones reached 0.83 to 0.88, others 0.5 on average).
 
 In `check.png` red is the character's own left side and blue the right.
 
@@ -53,6 +76,16 @@ In `check.png` red is the character's own left side and blue the right.
 - Mark a hidden joint where it would be behind the body.
 - Aim for 4 pixels or better on a 1024 pixel picture. In the test below 4 pixels gave a silhouette
   overlap of 0.93, 8 pixels 0.87 to 0.88, and 16 pixels lost the advantage over holding.
+
+These stop the command, or the film, with the drawing, the frame and the joint:
+
+- a missing mark, or one outside the picture;
+- a border that is mostly solid, so the background was not keyed;
+- a character that is see-through on more than a tenth of its inside.
+
+An inside with an alpha of 192 or more is made solid when the drawing is read, because a little
+transparency there opens gaps between the limbs. Soft edges stay soft. `--check` still writes its picture
+when something is wrong and prints the reason on it.
 
 ## What bends and what does not
 
@@ -72,8 +105,8 @@ for that whole span, from a drawing that shows it.
 | Arm lifted off the body it was drawn against | Small lifts are good. Larger ones show guessed colours. |
 | Backpack, tail, cape, loose hair | Moves with the nearest limb. Leave it out and simulate it. |
 
-The report says so per shot: `asks` lists the frames that want their own drawing and why. Add them with
-`--require` and draw again. Ask the artist for the proportions of the mannequin. The joints always go to
+The report says so per shot: `asks` lists the frames that want their own drawing and why. Give the worst
+one, named in the text, to `poses --add` and draw only that. Ask the artist for the proportions of the mannequin. The joints always go to
 the figure's joints, so a drawing with short legs has its legs stretched.
 
 ## Measured
@@ -112,5 +145,10 @@ report = paint_actor(canvas, drawn, t, joints, view, yaw)  # every frame, canvas
 ```
 
 `view` and `yaw` are the projection and camera angle of `nb3_stage.render`. Paint back cloth first, then
-the actor, then front cloth and the sword. Frames can be painted in any order or in parallel. A zoom is
-fine. About 70 ms per frame at 700 pixels, plus about 1.5 seconds once per drawing.
+the actor, then front cloth and the sword. `summary(reports)` gives the worst values and the `asks` of a
+shot or of a part of one, in film frames. `drawn.check()` reads every drawing the sheet uses and names the
+broken ones, before a long render.
+
+Frames can be painted in any order, with the same result. Going forwards is fastest, because only six
+drawings stay ready and the one needed last makes room. A zoom is fine. About 70 ms per frame at 700
+pixels, plus about 1.5 seconds whenever a drawing is prepared.

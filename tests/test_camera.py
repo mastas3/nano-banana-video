@@ -21,6 +21,8 @@ from nb3_camera import (
     solve_camera,
     stage_view,
 )
+from nb3_body import controls, pose
+from nb3_dynamics import correct_plan
 from nb3_follow import body_points, quick_tracks, view_plane
 from nb3_framing import Framing, safe_reach
 from nb3_pathsolve import back_substitute, factor, minimise
@@ -380,6 +382,25 @@ class BodySceneTest(unittest.TestCase):
         # A plate stays where the fixed camera showed it, so the blade runs off its top.
         with self.assertRaisesRegex(ValueError, "fencer.sword near the top plate edge"):
             plan_camera({**self.doc, "plate": "studio.png", "origin": [480, 440]})
+
+    def test_the_corrected_motion_is_framed(self):
+        """Gravity turns a jump drawn 17 cm high into one of 68 cm. The camera has to know."""
+        def stand(x, y=0.85, foot=0.075):
+            return {"root": [x, y, 0], "ankle_l": [x + 0.2, foot, 0.1], "ankle_r": [x - 0.2, foot, -0.1]}
+
+        contacts = [{"foot": s, "from": a, "to": b} for s in "lr" for a, b in ((0, 30), (75, 129))]
+        keys = [{"f": 0, **stand(0)}, {"f": 30, **stand(0)}, {"f": 52, **stand(1.2, 1, 0.35)}, {"f": 75, **stand(2.4)}]
+        actor = {"id": "x", "sword": True, "keys": keys, "dynamics": {"contacts": contacts}}
+        doc = {"width": 1280, "height": 720, "fps": 60, "frames": 130, "actors": [actor]}
+        drawn = quick_tracks(correct_plan(doc)[0])
+        self.assertGreater(np.ptp(drawn["x.head"][:, 1]), 0.5)
+        camera = plan_camera(doc)
+        self.assertLess(overshoot(body_points(drawn, 12, actors=doc["actors"])[0], camera).max(), 1e-6)
+        self.assertEqual(quick_tracks(doc).keys(), drawn.keys())
+        plain = {**doc, "actors": [{k: v for k, v in actor.items() if k != "dynamics"}]}
+        for name, value in quick_tracks(plain).items():  # Without the block nothing changes.
+            part = name.split(".")[1]
+            np.testing.assert_array_equal(value, [pose(s, 1)[0][part] for s in controls(keys, 130)])
 
     def test_command(self):
         parser = argparse.ArgumentParser()

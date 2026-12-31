@@ -14,6 +14,7 @@ Optional for `generate`/`edit`: google-genai. Optional for `spatial`: scipy and 
 from __future__ import annotations
 
 import argparse
+import importlib
 import glob
 import json
 import math
@@ -1826,6 +1827,38 @@ def cmd_motion(args: argparse.Namespace) -> None:
     command(args)
 
 
+# Commands that live in their own files and need NumPy.
+STUDIO = ("timeline", "film", "dynamics", "camera", "drift")
+
+
+def _add_studio(sub) -> None:
+    """Register the studio commands. Without NumPy they say so, and the rest keeps working."""
+
+    def plain(name, run):
+        def call(args: argparse.Namespace) -> None:
+            try:
+                run(args)
+            except KeyError as err:
+                raise SystemExit(f"{name}: missing field {err}") from err
+            except (ValueError, TypeError, OSError) as err:
+                raise SystemExit(f"{name}: {err}") from err
+        return call
+
+    def absent(name):
+        def call(_args: argparse.Namespace) -> None:
+            raise SystemExit(f"{name} requires numpy. Install: pip install numpy")
+        return call
+
+    for name in STUDIO:
+        if np is None:
+            p = sub.add_parser(name, help="Needs numpy", add_help=False)
+            p.add_argument("rest", nargs=argparse.REMAINDER)
+            p.set_defaults(func=absent(name))
+            continue
+        p = importlib.import_module(f"nb3_{name}").add_parser(sub)
+        p.set_defaults(func=plain(name, p.get_default("func")))
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Helper CLI for the nano-banana-video skill.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -2014,6 +2047,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_hf.add_argument("--sprite-fps", type=float, default=8.0)
     p_hf.set_defaults(func=cmd_scaffold_hyperframes)
 
+    _add_studio(sub)
     return p
 
 

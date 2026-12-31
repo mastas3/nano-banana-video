@@ -88,7 +88,8 @@ def draw_missing(film, chosen, cache, room, workers, say):
         more = {}
         if shot.tracks:
             _, file, meta = cache.look(shot.tracks)
-            more = {"tracks": str(file), "layout": meta["layout"]}
+            more = {"tracks": str(file), "layout": meta["layout"],
+                    "span": [shot.offset, shot.offset + shot.length - 1]}
         jobs.append(job(key, shot, ".mp4", do="draw", kind=shot.kind, size=film.size, fps=film.fps,
                         start=a, stop=b, **more))
     finish({k: s for k, (s, _, _) in todo.items()}, jobs, "drawn")

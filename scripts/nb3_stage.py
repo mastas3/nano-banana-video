@@ -139,7 +139,12 @@ def scene(doc, base):
     yaw = number(doc.get("camera_yaw", 12))
     if ppm <= 0 or origin.shape != (2,) or not np.isfinite(origin).all():
         raise ValueError("invalid camera origin or scale")
-    inputs = set()
+    camera = doc.get("camera")
+    if camera is not None and camera != "auto" and not isinstance(camera, dict):
+        raise ValueError('camera must be "auto" or an object of options')
+    inputs, plate = set(), None
+    # What the fixed view shows of the world: left, bottom, right, top in metres.
+    area = [-origin[0] / ppm, (origin[1] - h) / ppm, (w - origin[0]) / ppm, origin[1] / ppm]
 
     def still(name, mode):
         file = (base / name).resolve()
@@ -148,7 +153,14 @@ def scene(doc, base):
             return src.convert(mode)
 
     if doc.get("plate"):
-        bg = ImageOps.fit(still(doc["plate"], "RGB"), (w, h))
+        plate = still(doc["plate"], "RGB")
+        bg = ImageOps.fit(plate, (w, h))
+        if camera is not None and camera != "auto" and camera.get("bounds") is not None:
+            area = camera["bounds"]
+        elif camera is not None:
+            # Keep the plate's own resolution, so moving closer does not blur it.
+            k = min(plate.width / w, plate.height / h)
+            plate = ImageOps.fit(plate, (max(1, round(w * k)), max(1, round(h * k))))
     else:
         bg = Image.new(
             "RGB", (w, h), ImageColor.getrgb(doc.get("background", "#142033"))
@@ -169,20 +181,62 @@ def scene(doc, base):
         count=count,
         bg=bg,
         ppm=ppm,
+        yaw=yaw,
         view=lambda points: project(points, origin, ppm, yaw),
+        plate=plate,
+        area=area,
+        ground=None if plate else doc.get("background", "#142033"),
+        lens=None,
         cast=cast,
         inputs=inputs,
     )
 
 
-def perform(doc):
+def log_frame(log, name, joints, panels):
+    """Append one frame of an actor under the names of the --tracks export."""
+    for part, pos in joints.items():
+        log.setdefault(name + "." + part, []).append(pos)
+    for j, panel in enumerate(panels):
+        log.setdefault(f"{name}.piece_{j}", []).append(panel)
+
+
+def aim(doc, shot, tracks, first=0, last=None):
+    """Solve the automatic camera of one shot, frames first to last included.
+
+    tracks holds the whole performance. Each side of a cut is solved on its own, so
+    the view never prepares for something that happens after the cut.
+    """
+    from nb3_camera import plan_camera, plate_boxes, stage_view
+
+    camera = plan_camera(doc, tracks, first, last)
+    origin, ppm = stage_view(camera, *shot.size)
+    boxes = plate_boxes(camera, shot.area, shot.plate.size) if shot.plate else None
+    shot.lens = SimpleNamespace(first=first, origin=origin, ppm=ppm, boxes=boxes, report=camera.report)
+
+
+def movement(actor, count, fps, notes):
+    """The samples of one actor, corrected for weight if the plan asks for it."""
+    if actor.get("dynamics") is None:
+        return controls(actor["keys"], count)
+    from nb3_dynamics import perform as correct
+
+    try:
+        samples, notes[actor["id"]] = correct(actor, count, fps)
+    except ValueError as err:
+        raise ValueError(f"{actor['id']}: {err}") from err
+    return samples
+
+
+def perform(doc, notes=None):
     """Check every actor, then simulate them together in order from the first frame.
+
+    A dict given as notes receives the dynamics report of each corrected actor.
 
     Each step gives one (joints, panels, checks) per actor. Hair and cloth carry
     their motion from frame to frame, so this can never start in the middle.
     """
     fps, count = integer(doc.get("fps", 60), 1), integer(doc["frames"], 1)
-    moves = []
+    moves, notes = [], {} if notes is None else notes
     for actor in doc["actors"]:
         options = actor.get("physics", {})
         if not isinstance(options, dict) or options.keys() - {
@@ -196,7 +250,7 @@ def perform(doc):
             raise ValueError("unexpected physics settings")
         moves.append(
             bake(
-                controls(actor["keys"], count),
+                movement(actor, count, fps, notes),
                 fps,
                 actor.get("pieces", []),
                 number(actor.get("scale", 1)),
@@ -207,11 +261,27 @@ def perform(doc):
     return zip(*moves)
 
 
-def picture(shot, frames):
-    """Draw one frame of the whole cast. It depends only on that frame's tracks."""
-    canvas = shot.bg.copy()
+def picture(shot, frames, t=0):
+    """Draw frame t of the whole cast. It depends only on that frame's tracks and view."""
+    lens = shot.lens
+    if lens is None:
+        canvas, view, ppm = shot.bg.copy(), shot.view, shot.ppm
+    else:
+        i = t - lens.first
+        origin, ppm = lens.origin[i], lens.ppm[i]
+
+        def view(points):
+            return project(points, origin, ppm, shot.yaw)
+
+        if shot.plate:
+            box = tuple(float(v) for v in lens.boxes[i])
+            canvas = shot.plate.resize(shot.size, Image.Resampling.BICUBIC, box=box)
+        else:
+            canvas = Image.new("RGB", shot.size, ImageColor.getrgb(shot.ground))
+            floor = float(origin[1])
+            ImageDraw.Draw(canvas).line([(0, floor), (shot.size[0], floor)], "#516477", width=2)
     for (actor, head), frame in zip(shot.cast, frames):
-        draw(canvas, actor, frame, shot.view, shot.ppm, head)
+        draw(canvas, actor, frame, view, ppm, head)
     return canvas
 
 
@@ -234,7 +304,14 @@ def record(stats, name, i, qa):
 
 def render(plan, output, report=None, tracks=None):
     doc = json.loads(plan.read_text(encoding="utf8"))
-    shot, moves = scene(doc, plan.parent), perform(doc)
+    notes = {}
+    shot, moves = scene(doc, plan.parent), perform(doc, notes)
+    if doc.get("camera") is not None:
+        moves, whole = list(moves), {}
+        for frames in moves:
+            for (actor, _), (joints, panels, _) in zip(shot.cast, frames):
+                log_frame(whole, actor["id"], joints, panels)
+        aim(doc, shot, {name: np.array(rows) for name, rows in whole.items()})
     (w, h), fps, count = shot.size, shot.fps, shot.count
     inputs, stats, log = {plan.resolve()} | shot.inputs, {}, {}
     paths = [p.resolve() for p in (output, tracks, report) if p is not None]
@@ -275,11 +352,8 @@ def render(plan, output, report=None, tracks=None):
                     name = actor["id"]
                     record(stats, name, i, qa)
                     if tracks:
-                        for part, pos in joints.items():
-                            log.setdefault(name + "." + part, []).append(pos)
-                        for j, panel in enumerate(panels):
-                            log.setdefault(f"{name}.piece_{j}", []).append(panel)
-                proc.stdin.write(picture(shot, frames).tobytes())
+                        log_frame(log, name, joints, panels)
+                proc.stdin.write(picture(shot, frames, i).tobytes())
             proc.stdin.close()
             if proc.wait():
                 raise RuntimeError("body preview encoding failed")
@@ -287,7 +361,11 @@ def render(plan, output, report=None, tracks=None):
     if tracks:
         with tracks.open("wb") as stream:
             np.savez_compressed(stream, fps=fps, **log)
+    for name, note in notes.items():
+        stats[name]["dynamics"] = note
     result = {"frames": count, "fps": fps, "actors": stats}
+    if shot.lens:
+        result["camera"] = shot.lens.report
     if report:
         report.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
     return result

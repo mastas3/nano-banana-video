@@ -133,7 +133,7 @@ def read_shot(row, start, length, film, earlier):
     style = {"size": size, "fps": fps, "encoder": shots.ENCODER}
     parts = []
     for a, b in shots.split(offset, offset + length, grid):
-        seen = shots.view(kind, plan, base, a, b, hashes, tracks)
+        seen = shots.view(kind, plan, base, a, b, hashes, tracks, [offset, offset + length - 1])
         parts.append((a, b, digest([kind, style, code, [a, b], seen])))
     stage = None
     if kind == "body":

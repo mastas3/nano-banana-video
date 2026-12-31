@@ -30,7 +30,7 @@ MOVIE_GRID = 240  # A movie layer decodes from its beginning for every part.
 MOTION = {"width", "height", "fps", "frames", "sections", "background", "layers"}
 LAYER = {"id", "parent", "in", "out", "image", "poses", "video", "trim", "anchor", "keys", "ease",
          "cycle", "ik", "register"}
-VIEW = {"width", "height", "origin", "pixels_per_metre", "camera_yaw", "plate", "background"}
+VIEW = {"width", "height", "origin", "pixels_per_metre", "camera_yaw", "plate", "background", "camera"}
 LOOK = {"sword", "head", "head_width", "color", "hair_color", "trim"}
 PIECE_LOOK = {"color", "shade", "front"}
 ACTOR = LOOK | {"id", "keys", "scale", "pieces", "physics", "allow_miss"}
@@ -97,8 +97,14 @@ def layer_view(row, track, start, stop, hashes):
     return look
 
 
-def view(kind, plan, base, start, stop, hashes, tracks=None):
-    """Everything in a plan that can change these frames, without names of files or folders."""
+def view(kind, plan, base, start, stop, hashes, tracks=None, span=None):
+    """Everything in a plan that can change these frames, without names of files or folders.
+
+    span is the first and last plan frame of the shot. An automatic camera is solved over
+    all of it, so every part depends on the whole performance and on where the cuts are.
+    """
+    if kind == "body" and plan.get("camera") is not None:
+        return {"plan": content(plan, base, hashes), "span": span}
     if kind in ("motion", "continuous", "hybrid"):
         rows = plan["layers"]
         if set(plan) <= MOTION and all(set(row) <= LAYER for row in rows):
@@ -127,8 +133,8 @@ def performance(plan, base, hashes):
 
 def bake(job):
     """Simulate a whole performance in order into one array with a row per frame."""
-    plan, out, layout, stats = job["plan"], None, None, {}
-    moves, frame = stage.perform(plan), 0
+    plan, out, layout, stats, notes = job["plan"], None, None, {}, {}
+    moves, frame = stage.perform(plan, notes), 0
     try:
         for frame, cast in enumerate(moves):
             row = np.concatenate([np.ravel(v) for joints, panels, _ in cast for v in (*joints.values(), *panels)])
@@ -142,7 +148,22 @@ def bake(job):
     except ValueError as err:
         raise ValueError(f"plan frame {frame + (out is not None)}: {err}") from err
     out.flush()
+    for name, note in notes.items():
+        stats[name]["dynamics"] = note
     return {"layout": layout, "checks": stats}
+
+
+def table(rows, layout, names):
+    """The whole simulated performance as named tracks, for the automatic camera."""
+    out, at = {}, 0
+    for name, actor in zip(names, layout):
+        shapes = [(joint, (3,)) for joint in actor["joints"]]
+        shapes += [(f"piece_{j}", tuple(shape)) for j, shape in enumerate(actor["panels"])]
+        for part, shape in shapes:
+            size = int(np.prod(shape))
+            out[f"{name}.{part}"] = np.array(rows[:, at : at + size]).reshape(len(rows), *shape)
+            at += size
+    return out
 
 
 def unpack(row, layout):
@@ -169,12 +190,16 @@ def pictures(job, memo):
             image = image.convert("RGB")
             yield image if image.size == size else ImageOps.fit(image, size)
     elif kind == "body":
-        name = json.dumps([str(base), job["plan"]])
+        plan, rows = job["plan"], np.load(job["tracks"], mmap_mode="r")
+        span = None if plan.get("camera") is None else job["span"]
+        name = json.dumps([str(base), plan, span])
         if memo.get("name") != name:
-            memo.update(name=name, scene=stage.scene(job["plan"], base))
-        rows = np.load(job["tracks"], mmap_mode="r")
+            scene = stage.scene(plan, base)
+            if span:
+                stage.aim(plan, scene, table(rows, job["layout"], [a["id"] for a in plan["actors"]]), *span)
+            memo.update(name=name, scene=scene)
         for t in range(start, stop):
-            yield stage.picture(memo["scene"], unpack(np.array(rows[t]), job["layout"]))
+            yield stage.picture(memo["scene"], unpack(np.array(rows[t]), job["layout"]), t)
     else:
         _, fps, _, bg, layers, _ = motion.parse_plan(job["plan"], base, kind)
         yield from motion.play(layers, size, fps, bg, start, stop)

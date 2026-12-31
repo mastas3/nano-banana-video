@@ -239,14 +239,17 @@ def write_sheet(doc, folder, spans, actor, tracks, size=1024, character="the cha
         z = {n: float(p[2]) for n, p in zip(JOINTS, flat[d])}
         gaze = (joints["gaze"] - joints["head"]) @ camera(yaw).T
         words = (
-            f"Edit {name}.png: replace the jointed mannequin with {character}, in exactly this "
-            "pose. Keep the head, hands, elbows, knees and feet at the same positions, the same "
-            "size and the same place in the frame. The mannequin only shows the pose, do not copy "
-            f"its colours or its flat shapes. {describe(z, seen, gaze / np.linalg.norm(gaze))} "
-            "Closed, empty fists. No weapon, cape, scarf or long loose hair, those are added "
-            "later. Same character design, line weight and flat lighting as the character "
-            f"reference. Perfectly flat {key} background, no shadow, no floor, no text, full body "
-            "inside the frame.\n"
+            "Two input images. The first image is a pose guide: a simple figure made of flat "
+            "shapes. The second image is the character design.\n\n"
+            f"Draw {character} from the second image in the pose of the first image, as one 2D "
+            "animation frame, 1:1 square. Match the guide closely: head, shoulders, elbows, hands, "
+            "hips, knees and feet sit at the same places in the frame, at the same size. "
+            f"{describe(z, seen, gaze / np.linalg.norm(gaze))} Hands are closed and empty. No "
+            "weapon, cape, scarf or long loose hair, those are added later.\n\n"
+            "Keep the face, hair, clothes, colours, line weight and shading exactly as in the second "
+            "image. Nothing of the guide's colours or shapes remains. Plain flat "
+            f"{key} background. No shadow, floor, text or border. The whole body is inside the "
+            "frame.\n"
         )
         (folder / f"{name}.txt").write_text(words, encoding="utf8")
         guide = {n: np.round(project(joints[n], origin, ppm, yaw), 2).tolist() for n in JOINTS}

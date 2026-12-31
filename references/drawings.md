@@ -8,23 +8,36 @@ limbs and bent so that its joints sit on the figure's joints. Nothing here calls
 
 ```bash
 # 1. Pick the frames. Writes a reference render and a prompt per drawing, and poses.json.
-python3 scripts/nb3_poses.py poses scene.json -o sheet --tolerance 10 --require 65 \
+python3 scripts/nb3_video.py poses scene.json -o sheet --tolerance 10 --require 65 \
   --character "a young fencer in a teal jacket"
 
-# 2. Draw. For every pose_NN_fFFFF.png give the image tool that picture, the character reference
-#    and pose_NN_fFFFF.txt. Key the result and save it under the same name in sheet/drawn/.
+# 2. Draw. Make one neutral side view of the character first and approve it. Then, for every
+#    pose_NN_fFFFF.png, give the image tool that picture first, the character second, and the
+#    words of pose_NN_fFFFF.txt. Look at the first result before you make the others. Key the result and save it under the same name in sheet/drawn/.
 python3 scripts/nb3_video.py chroma-key raw/pose_00.jpg sheet/drawn/pose_00_f0009.png --color auto
 
 # 3. Lay the marks over the drawings and look at them.
-python3 scripts/nb3_drawn.py drawn sheet/poses.json --fit --check sheet/check.png
+python3 scripts/nb3_video.py drawn sheet/poses.json --fit --check sheet/check.png
 
 # 4. Correct marks in poses.json (see below), check again, then perform.
-python3 scripts/nb3_drawn.py drawn sheet/poses.json --plan scene.json -o out/hero.mp4 --report out/hero.json
+python3 scripts/nb3_video.py drawn sheet/poses.json --plan scene.json -o out/hero.mp4 --report out/hero.json
 ```
 
 Use `--tracks body.npz` in steps 1 and 4 when the motion comes from saved tracks. Choose `--count`
 for a fixed number of drawings, `--reuse` for walks and other cycles, `--hold` for the shortest time
 on one drawing. `--require` names frames that must be drawn themselves, such as contacts.
+
+In a body scene, `"drawings": "sheet/poses.json"` on the actor replaces the mannequin. Cloth, sword,
+plate, `"camera": "auto"`, `dynamics` and film files work as usual. Apply `dynamics` before step 1, for
+example with the `dynamics` command, so the drawings are made for the corrected motion.
+
+## Check each drawing
+
+- **Which arm is which.** Image models sometimes swap the near and the far arm when the silhouette is
+  almost the same. Compare with the guide before keying and draw that pose again.
+- **Same design.** Compare face, clothes and colours with the character picture, or run `drift` on them.
+- **An empty answer.** Name the role of each input image. "Edit this mannequin" returned no picture,
+  "the first image is a pose guide, the second is the character design" worked five times out of five.
 
 ## Mark the joints
 
@@ -80,6 +93,14 @@ Moving a thin-lined picture by half a pixel already costs 3.7. For comparison, 4
 with the pelvis reach 0.91 on the fencer and 0.93 on the walk. This artist is perfect: it hits every
 pose and never changes the design. A generated drawing will be worse on both counts. The limit for painted
 shading comes from bending one generated character by eye, not from a measurement.
+
+## With generated drawings
+
+One character and five poses from Nano Banana 3 performed the fencer (181 frames) with cloth and sword.
+All five followed the guide closely enough that `--fit` left every mark where it was, and no mark was
+corrected by hand. Two of them held an arm differently from the guide. Seen up close, plain patches
+replace the quilting of the jacket where an arm was lifted, and a hidden hand is clipped. This was judged
+by eye on one flat-coloured character. Painted shading and other body shapes are untested.
 
 ## Paint from Python
 

@@ -92,8 +92,11 @@ def cel_offsets(row, files, keys, select, start, end, fps):
 
 
 def load_plan(path, mode):
+    return parse_plan(json.loads(path.read_text(encoding="utf8")), path.parent, mode)
+
+
+def parse_plan(data, base, mode):
     """Join sections on an integer timeline. Keys can cross section boundaries."""
-    data = json.loads(path.read_text(encoding="utf8"))
     width, height = (integer(data[k], 2) for k in ("width", "height"))
     if width % 2 or height % 2:
         raise ValueError("H.264 needs even width and height")
@@ -168,7 +171,7 @@ def load_plan(path, mode):
         files = row.get("poses", [row.get("image", row.get("video"))] if sources else [])
         if not isinstance(files, list) or (sources and not files):
             raise ValueError(f"{ident}: expected a nonempty list of poses")
-        files = [(path.parent / p).resolve() for p in files]
+        files = [(base / p).resolve() for p in files]
         for file in files:
             if not file.is_file():
                 raise ValueError(f"Missing input {file}")
@@ -204,6 +207,7 @@ def load_plan(path, mode):
                 "files": files,
                 "anchor": (number(x), number(y)),
                 "cycle": loop,
+                "keys": keys,
                 "curves": funcs,
                 "shifts": cel_offsets(row, files, keys, funcs[-1], start, end, fps),
                 "ik": ik,
@@ -332,6 +336,59 @@ def clip(file, fps, trim, count):
                 proc.terminate()
 
 
+def compose(layers, t, size, bg, movies=None, qa=None):
+    """Draw one frame. Without movie layers it depends on the frame number alone."""
+    canvas = Image.new("RGB", size, bg)
+    transforms = {}
+    for layer in layers:
+        ident = layer["id"]
+        pos, rot, alpha, pose = world(layer, t, transforms)
+        if not layer["start"] <= t < layer["end"]:
+            continue
+        if qa is not None and alpha and layer["ik"]:
+            goal = transforms[layer["ik"]["target"]][0]
+            if abs(transforms[ident + ".tip"][0] - goal) > 0.01:
+                misses = qa["unreachable"]
+                misses[ident] = misses.get(ident, 0) + 1
+        # A hidden movie still advances, so occlusion cannot desync playback.
+        src = next(movies[ident]) if layer["video"] else None
+        if not alpha or not layer["files"]:
+            continue
+        if src is None:
+            src = picture(layer["files"][pose])
+        if not paint(canvas, src, pos, rot, layer["anchor"], alpha) and qa is not None:
+            missing = qa["offscreen"]
+            missing[ident] = missing.get(ident, 0) + 1
+    return canvas
+
+
+def play(layers, size, fps, bg, start, stop, qa=None):
+    """Yield the canvases of frames start to stop - 1. Any range gives the same pixels.
+
+    Movie layers decode from their beginning and drop the frames before the range,
+    because skipping by time is not exact to the frame for every file.
+    """
+    movies, last = {}, {}
+    for layer in layers:
+        a, b = max(start, layer["start"]), min(stop, layer["end"])
+        if layer["video"] and a < b:
+            skip = layer["trim"] + a - layer["start"]
+            movies[layer["id"]] = clip(layer["files"][0], fps, skip, b - a)
+            last[layer["id"]] = b - 1
+    try:
+        for t in range(start, stop):
+            canvas = compose(layers, t, size, bg, movies, qa)
+            for ident, stream in movies.items():
+                if last[ident] == t:
+                    # Finish the decoder and check its exit code, even for
+                    # a clip that ends at the final frame of the movie.
+                    next(stream, None)
+            yield canvas
+    finally:
+        for stream in movies.values():
+            stream.close()
+
+
 def render(plan, mode, output, report=None, audio=None):
     """Stream independent cels and nested joints, publishing only a complete encode."""
     size, fps, count, bg, layers, boundaries = load_plan(plan, mode)
@@ -346,11 +403,6 @@ def render(plan, mode, output, report=None, audio=None):
     if report:
         report.parent.mkdir(parents=True, exist_ok=True)
     width, height = size
-    video = {
-        layer["id"]: clip(layer["files"][0], fps, layer["trim"], layer["end"] - layer["start"])
-        for layer in layers
-        if layer["video"]
-    }
     qa = {
         "frames": count,
         "fps": fps,
@@ -361,6 +413,7 @@ def render(plan, mode, output, report=None, audio=None):
         "unreachable": {},
     }
     previous, still = None, 0
+    shown = play(layers, size, fps, bg, 0, count, qa)
     try:
         with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
             result = Path(tmp) / "movie.mp4"
@@ -409,36 +462,7 @@ def render(plan, mode, output, report=None, audio=None):
                 str(result),
             ]
             with subprocess.Popen(args, stdin=subprocess.PIPE) as proc:
-                for t in range(count):
-                    canvas = Image.new("RGB", size, bg)
-                    transforms = {}
-                    for layer in layers:
-                        ident = layer["id"]
-                        pos, rot, alpha, pose = world(layer, t, transforms)
-                        if not layer["start"] <= t < layer["end"]:
-                            continue
-                        if alpha and layer["ik"]:
-                            goal = transforms[layer["ik"]["target"]][0]
-                            if abs(transforms[ident + ".tip"][0] - goal) > 0.01:
-                                misses = qa["unreachable"]
-                                misses[ident] = misses.get(ident, 0) + 1
-                        # A hidden movie still advances, so occlusion cannot desync playback.
-                        if layer["video"]:
-                            stream = video[ident]
-                            src = next(stream)
-                            if t + 1 == layer["end"]:
-                                # Finish the decoder and check its exit code, even for
-                                # a clip that ends at the final frame of the movie.
-                                next(stream, None)
-                        else:
-                            src = None
-                        if not alpha or not layer["files"]:
-                            continue
-                        if src is None:
-                            src = picture(layer["files"][pose])
-                        if not paint(canvas, src, pos, rot, layer["anchor"], alpha):
-                            missing = qa["offscreen"]
-                            missing[ident] = missing.get(ident, 0) + 1
+                for t, canvas in enumerate(shown):
                     if report:
                         sample = canvas.resize((48, 48), Image.Resampling.BOX)
                         if previous is not None:
@@ -465,8 +489,7 @@ def render(plan, mode, output, report=None, audio=None):
                 report.write_text(json.dumps(qa, indent=2) + "\n", encoding="utf8")
             os.replace(result, output)
     finally:
-        for stream in video.values():
-            stream.close()
+        shown.close()
         picture.cache_clear()
     return qa
 

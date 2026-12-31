@@ -1,0 +1,252 @@
+"""Draw one range of one shot. Everything here can change pixels, so its bytes are in every cache key."""
+
+from __future__ import annotations
+
+import bisect
+import contextlib
+import json
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import nb3_motion as motion
+import nb3_stage as stage
+import numpy as np
+from PIL import ImageOps
+
+# The module that draws each kind. Its imports are followed to find the whole engine.
+ENGINES = {"motion": "nb3_motion", "continuous": "nb3_motion", "hybrid": "nb3_motion",
+           "clip": "nb3_motion", "body": "nb3_stage"}
+# A fixed thread count, because x264 output depends on it and the default follows the machine.
+ENCODER = ["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-threads", "2"]
+REORDER = 2  # Pictures that this encoder may hold back to code B-frames.
+# Parts start at multiples of this many plan frames, whatever the number of workers.
+GRID = 60
+MOVIE_GRID = 240  # A movie layer decodes from its beginning for every part.
+
+# Fields whose effect on a range is understood. A plan with any other field is hashed whole.
+MOTION = {"width", "height", "fps", "frames", "sections", "background", "layers"}
+LAYER = {"id", "parent", "in", "out", "image", "poses", "video", "trim", "anchor", "keys", "ease",
+         "cycle", "ik", "register"}
+VIEW = {"width", "height", "origin", "pixels_per_metre", "camera_yaw", "plate", "background"}
+LOOK = {"sword", "head", "head_width", "color", "hair_color", "trim"}
+PIECE_LOOK = {"color", "shade", "front"}
+ACTOR = LOOK | {"id", "keys", "scale", "pieces", "physics", "allow_miss"}
+
+
+def split(start, stop, grid):
+    """Cut a range at multiples of the grid, so moving one end keeps the other parts."""
+    cuts = [start, *range((start // grid + 1) * grid, stop, grid), stop]
+    return list(zip(cuts, cuts[1:]))  # noqa: RUF007 (Python 3.9)
+
+
+def near(keys, start, stop):
+    """The keys that shape frames start to stop - 1. The spline looks two keys past each end."""
+    out = {}
+    for name in sorted({n for k in keys for n in k} - {"f"}):
+        rows = [[k["f"], k[name]] for k in keys if name in k]
+        times = [f for f, _ in rows]
+        first = max(0, bisect.bisect_right(times, start) - 2)
+        out[name] = rows[first : bisect.bisect_right(times, stop - 1) + 2]
+    return out
+
+
+def named_files(value, base):
+    """Every string in a plan that names an existing file, as authored."""
+    if isinstance(value, str):
+        return {value} if value and (base / value).is_file() else set()
+    rows = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return set().union(*(named_files(v, base) for v in rows))
+
+
+def content(value, base, hashes):
+    """The plan with every file name replaced by the hash of that file."""
+    if isinstance(value, dict):
+        return {k: content(v, base, hashes) for k, v in value.items()}
+    if isinstance(value, list):
+        return [content(v, base, hashes) for v in value]
+    if named_files(value, base):
+        return {"sha256": hashes((base / value).resolve())}
+    return value
+
+
+def layer_view(row, track, start, stop, hashes):
+    """What one drawn layer contributes to a range: nearby keys and the drawings on screen."""
+    look = {k: v for k, v in row.items() if k not in ("image", "poses", "video", "keys", "in", "out")}
+    a, b = max(start, track["start"]), min(stop, track["end"])
+    if "register" in row:  # Registration is solved over the whole layer.
+        look.update(keys=track["keys"], span=[track["start"], track["end"]])
+    else:
+        look["keys"] = near(track["keys"], start, stop)
+    files, loop = track["files"], track["cycle"]
+    if a < b and files:
+        pose = track["curves"][-1]
+        if loop:
+            shown = {(t - track["start"]) // loop % len(files) for t in range(a, b)}
+        else:
+            shown = {pose(t) for t in range(a, b)}
+        look["drawn"] = {str(i): hashes(files[i]) for i in shown}
+        # Cycles and movies count from the frame where the layer enters.
+        look["shown"] = [track["start"] if loop or track["video"] else a, b, len(files) if loop else 0]
+        look["movie"] = track["video"]
+    return look
+
+
+def view(kind, plan, base, start, stop, hashes, tracks=None):
+    """Everything in a plan that can change these frames, without names of files or folders."""
+    if kind in ("motion", "continuous", "hybrid"):
+        rows = plan["layers"]
+        if set(plan) <= MOTION and all(set(row) <= LAYER for row in rows):
+            return {"background": plan.get("background"),
+                    "layers": [layer_view(r, t, start, stop, hashes) for r, t in zip(rows, tracks)]}
+    if kind == "body" and set(plan) <= VIEW | {"fps", "frames", "actors"}:
+        cast = plan["actors"]
+        if all(set(actor) <= ACTOR for actor in cast):
+            # Cloth remembers the past, never the future.
+            seen = {k: v for k, v in plan.items() if k != "frames"}
+            seen["actors"] = [{**a, "keys": near(a["keys"], 0, stop)} for a in cast]
+            return content(seen, base, hashes)
+    return content(plan, base, hashes)
+
+
+def performance(plan, base, hashes):
+    """The part of a body plan that moves joints and cloth. Cameras and colours can share it."""
+    moves = {k: v for k, v in plan.items() if k not in VIEW}
+    moves["actors"] = [
+        {**{k: v for k, v in actor.items() if k not in LOOK},
+         "pieces": [{k: v for k, v in p.items() if k not in PIECE_LOOK} for p in actor.get("pieces", [])]}
+        for actor in plan["actors"]
+    ]
+    return content(moves, base, hashes)
+
+
+def bake(job):
+    """Simulate a whole performance in order into one array with a row per frame."""
+    plan, out, layout, stats = job["plan"], None, None, {}
+    moves, frame = stage.perform(plan), 0
+    try:
+        for frame, cast in enumerate(moves):
+            row = np.concatenate([np.ravel(v) for joints, panels, _ in cast for v in (*joints.values(), *panels)])
+            if out is None:
+                layout = [{"joints": list(joints), "panels": [p.shape for p in panels]}
+                          for joints, panels, _ in cast]
+                out = np.lib.format.open_memmap(job["out"], "w+", np.float64, (plan["frames"], len(row)))
+            out[frame] = row
+            for actor, (_, _, checks) in zip(plan["actors"], cast):
+                stage.record(stats, actor["id"], frame, checks)
+    except ValueError as err:
+        raise ValueError(f"plan frame {frame + (out is not None)}: {err}") from err
+    out.flush()
+    return {"layout": layout, "checks": stats}
+
+
+def unpack(row, layout):
+    """Rebuild what the simulation yielded for one frame."""
+    cast, at = [], 0
+    for actor in layout:
+        joints, panels = {}, []
+        for name in actor["joints"]:
+            joints[name], at = row[at : at + 3], at + 3
+        for shape in actor["panels"]:
+            size = int(np.prod(shape))
+            panels.append(row[at : at + size].reshape(shape))
+            at += size
+        cast.append((joints, panels, None))
+    return cast
+
+
+def pictures(job, memo):
+    """Yield the images of plan frames start to stop - 1 at the film's size."""
+    kind, base, size = job["kind"], Path(job["base"]), tuple(job["size"])
+    start, stop = job["start"], job["stop"]
+    if kind == "clip":
+        for image in motion.clip((base / job["plan"]["file"]).resolve(), job["fps"], start, stop - start):
+            image = image.convert("RGB")
+            yield image if image.size == size else ImageOps.fit(image, size)
+    elif kind == "body":
+        name = json.dumps([str(base), job["plan"]])
+        if memo.get("name") != name:
+            memo.update(name=name, scene=stage.scene(job["plan"], base))
+        rows = np.load(job["tracks"], mmap_mode="r")
+        for t in range(start, stop):
+            yield stage.picture(memo["scene"], unpack(np.array(rows[t]), job["layout"]))
+    else:
+        _, fps, _, bg, layers, _ = motion.parse_plan(job["plan"], base, kind)
+        yield from motion.play(layers, size, fps, bg, start, stop)
+
+
+def measure(file):
+    """Decode a movie. Return how many pictures came out and a hash of its decoder settings."""
+    done = subprocess.run(
+        ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_data_hash", "sha256",
+         "-show_entries", "stream=nb_read_frames,extradata_hash", "-of", "json", str(file)],
+        check=False, capture_output=True, text=True)
+    if done.returncode or done.stderr.strip():
+        raise ValueError(f"{Path(file).name} does not decode cleanly: {done.stderr.strip()}")
+    stream = json.loads(done.stdout)["streams"][0]
+    return int(stream["nb_read_frames"]), stream["extradata_hash"]
+
+
+def draw(job, memo):
+    """Encode one range as a self-contained H.264 file and decode it once as a check."""
+    (w, h), fps, count = job["size"], job["fps"], job["stop"] - job["start"]
+    call = ["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+            "-r", str(fps), "-i", "pipe:0", *ENCODER, "-video_track_timescale", str(fps * 256), job["out"]]
+    with subprocess.Popen(call, stdin=subprocess.PIPE) as proc:
+        try:
+            with contextlib.closing(pictures(job, memo)) as images:
+                for image in images:
+                    proc.stdin.write(image.tobytes())
+            proc.stdin.close()
+        except BrokenPipeError:
+            with contextlib.suppress(OSError):
+                proc.stdin.close()
+            raise ValueError("ffmpeg stopped while encoding, the disk may be full") from None
+        except BaseException:
+            proc.kill()
+            raise
+        if proc.wait():
+            raise ValueError("ffmpeg could not encode this part")
+    found, decoder = measure(job["out"])
+    if found != count:
+        raise ValueError(f"expected {count} encoded frames, decoded {found}")
+    return {"frames": count, "decoder": decoder}
+
+
+def answer(job, memo):
+    """Do one job. Mistakes in the plan come back as text for the film command to place."""
+    try:
+        return {"meta": bake(job) if job["do"] == "bake" else draw(job, memo)}
+    except KeyError as err:
+        return {"error": f"missing field {err}"}
+    except (ValueError, TypeError, AttributeError, OSError, ArithmeticError) as err:
+        return {"error": str(err) or type(err).__name__}
+
+
+def serve():
+    """Take one JSON job per line and answer each with one line, until the parent goes away."""
+    replies = os.fdopen(os.dup(1), "w", encoding="utf8")
+    os.dup2(2, 1)  # Nothing else may write into the replies.
+    lines, ready = [], threading.Semaphore(0)
+
+    def listen():
+        for line in sys.stdin:
+            lines.append(line)
+            ready.release()
+        os._exit(0)  # The film command ended or was killed.
+
+    threading.Thread(target=listen, daemon=True).start()
+    memo = {}
+    while True:
+        ready.acquire()
+        replies.write(json.dumps(answer(json.loads(lines.pop(0)), memo)) + "\n")
+        replies.flush()
+
+
+if __name__ == "__main__":
+    try:
+        serve()
+    except KeyboardInterrupt:
+        os._exit(130)

@@ -3,10 +3,10 @@
 Write "walk 3 m, slash, leap back, land, guard" instead of hundreds of pose keys. The result is an ordinary body scene with a key on every frame, already corrected for weight and planted feet, so hair, cloth, camera and rendering work as usual. No image service is involved.
 
 ```bash
-python3 scripts/nb3_moves.py moves list
-python3 scripts/nb3_moves.py moves expand examples/duel.json -o out/duel.json --report out/duel-report.json
+python3 scripts/nb3_video.py moves list
+python3 scripts/nb3_video.py moves expand examples/duel.json -o out/duel.json --report out/duel-report.json
 python3 scripts/nb3_video.py body out/duel.json -o out/duel.mp4
-python3 scripts/nb3_moves.py moves extract out/duel.json --actor red --range 119 187 --name big-cut --mark hit=150 -o moves/big-cut.json
+python3 scripts/nb3_video.py moves extract out/duel.json --actor red --range 119 187 --name big-cut --mark hit=150 -o moves/big-cut.json
 ```
 
 `examples/solo.json` is a minute for one fencer. `examples/duel.json` is a 20 second fight with eight blade contacts.
@@ -111,4 +111,5 @@ The rig holds the sword in the left hand, so there are two kinds of mirror image
 
 - Arms and trunk recover to one guard, so long exchanges look alike. Vary `speed`, use `mirror`, add a `seed`, and extract your own recoveries.
 - The rig turns its feet with the body, so a planted foot pivots during turns. The report lists by how many degrees.
+- Just after a hit, a blade may slide through the other fighter's fist. The first 2% of each blade from the wrist is not checked.
 - Bodies are not kept apart, only blades are. Watch `between` and the preview.

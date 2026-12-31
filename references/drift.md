@@ -1,10 +1,10 @@
 # Drift review
 
-`nb3_drift.py` ranks the frames most worth a human look. It does not approve a film.
+`drift` ranks the frames most worth a human look. It does not approve a film.
 A listed frame may be fine and an unlisted one may be wrong.
 
 ```bash
-python3 scripts/nb3_drift.py drift review.json -o drift.json --sheet drift.png
+python3 scripts/nb3_video.py drift review.json -o drift.json --sheet drift.png
 ```
 
 ```json

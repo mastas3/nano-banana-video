@@ -6,13 +6,13 @@ A film file lists shots. Each shot points at a motion, body or video plan and sa
 
 ```bash
 python3 examples/film.py                                   # build out/film and render five shots
-python3 scripts/nb3_film.py out/film/film.json --status    # everything is ready
+python3 scripts/nb3_video.py film out/film/film.json --status    # everything is ready
 ```
 
 Open `out/film/film.mp4`. Now change `camera_yaw` of the shot `low` in `out/film/film.json`, look at `--status`, and render again. Only that shot is drawn. Its movement is not simulated again, because the camera does not touch it.
 
 ```bash
-python3 scripts/nb3_film.py out/film/film.json -o out/film/film.mp4
+python3 scripts/nb3_video.py film out/film/film.json -o out/film/film.mp4
 ```
 
 ## Time the story first
@@ -36,7 +36,7 @@ Write what must be true between moments, not frame numbers. Save this as `timeli
 ```
 
 ```bash
-python3 scripts/nb3_timeline.py timeline.json -o frames.json
+python3 scripts/nb3_video.py timeline timeline.json -o frames.json
 ```
 
 - **Cues** last a number of `seconds`, or as long as a local `audio` file. Each gives two events, `bell.start` and `bell.end`. The film adds `film.start` and `film.end`, and every cue lies between them. Use names without spaces, `@`, `.` or `+`.

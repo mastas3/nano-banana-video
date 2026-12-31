@@ -200,8 +200,27 @@ class Studio(unittest.TestCase):
 
     def test_every_studio_command_is_listed(self):
         text = subprocess.run([*CLI, "--help"], capture_output=True, text=True, check=True).stdout
-        for name in ("timeline", "film", "dynamics", "camera", "poses", "drawn", "drift", "body", "cinema"):
+        for name in ("moves", "timeline", "film", "dynamics", "camera", "poses", "drawn", "drift", "body", "cinema"):
             self.assertIn(name, text)
+
+    def test_a_fight_written_as_moves_becomes_a_film(self):
+        red = {"id": "red", "sword": True, "moves": ["guard", "slash", "guard"]}
+        blue = {"id": "blue", "sword": True, "moves": ["guard", "parry", "guard"],
+                "pieces": [{"type": "scarf", "rows": 5, "cols": 2, "length": 0.6}]}
+        plan = self.save("fight.json", {"width": 320, "height": 180, "fps": 30, "actors": [red, blue],
+                                        "meet": [{"a": "red.slash.hit", "b": "blue.parry.hit"}]})
+        out, note = self.dir / "body.json", self.dir / "note.json"
+        subprocess.run([*CLI, "moves", "expand", str(plan), "-o", str(out), "--report", str(note)],
+                       check=True, capture_output=True)
+        frames = json.loads(out.read_text())["frames"]
+        hit = json.loads(note.read_text())["meetings"]["contacts"][0]
+        self.assertLess(hit["miss_m"], 0.02)
+        shots = [{"id": "wide", "kind": "body", "plan": "body.json", "start": 0, "set": {"camera": "auto"}},
+                 {"id": "hit", "take": "wide", "start": hit["frame"] - 5, "set": {"camera": {"stillness": 1}}}]
+        film = self.save("film.json", {"width": 320, "height": 180, "fps": 30, "frames": frames, "shots": shots})
+        made = nb3_film.render(film, self.dir / "fight.mp4", workers=2)
+        self.assertEqual(made["simulated"], 1)
+        self.assertEqual(pixels(self.dir / "fight.mp4")[1], frames)
 
 
 if __name__ == "__main__":

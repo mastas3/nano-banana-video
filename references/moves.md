@@ -69,11 +69,13 @@ Each row puts two marks on one frame and two blades on one point. `a` is the att
 | `miss_m` | Distance between the centre lines of the blades as drawn. 0.008 is edge on edge. More than `tolerance` (default 0.02) is an error. |
 | `steps_changed_m` | Travel added to or taken from steps. Above 0.4 it shows. Add an `advance` or `step-back`. |
 | `arm_moved_m`, `held_apart_m` | How far the hilts were moved at the hit, and around it to keep the blades from passing through each other. |
-| `between` | Frames on which blades still pass through each other, and the closest any blade comes to the other body. |
+| `between`, `notes` | Frames on which blades still pass through each other, and the closest any blade comes to the other body. Notes say what to change. |
 
 `"stop": false` lets a cut run on. `"along": [0.7, 0.4]` picks the crossing point on each blade from hilt to tip. `"blades": false` only matches the frames.
 
-Give the defender time: a parry needs 11 frames before its mark and a slash 31.
+Give the defender time: a parry needs 11 frames before its mark and a slash 31. A slash carries the attacker 44 cm forward, so follow each one with a `step-back` for somebody. A thrust reaches further than a slash and wants two before it. From a thrust to a slash the attacker needs an `advance`. When steps cannot make up the distance, the error says how far and which way.
+
+Meetings are made for two actors at a time. With three, give each `start.at`.
 
 ## A move file
 

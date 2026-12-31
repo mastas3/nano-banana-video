@@ -24,7 +24,8 @@ REACH_IN, REACH_OUT = 0.15, 0.2  # Seconds over which an arm adapts before and a
 BOUNCE = 0.03  # Seconds of its own swing that a stopped blade runs back.
 SWING = 600.0  # Degrees per second at which a blade is cutting rather than pushing.
 APART = 0.008  # Metres between the centre lines of two touching blades.
-LEAD = 0.12  # Seconds before a meeting from which the blades may not pass through each other.
+LEAD = 0.12  # Half the seconds before a meeting from which the blades keep the sides they will meet on.
+FADE = 0.1  # Half the seconds over which one meeting hands the blades over to the next.
 
 
 class Meeting:
@@ -85,11 +86,22 @@ def meet(cast, rows, actors, last=None):
             raise ValueError(f"{name} cannot take part in a meeting, because physics moves the body in a way that "
                              f"breaks the choreography: {p.report['conflicts'][0]}")
     pairs = sorted({tuple(sorted(actor for actor, _ in m.sides)) for m in meetings})
+    between_them = {f"{a} and {b}": clearance(cast[a], cast[b]) for a, b in pairs}
     return {
-        "contacts": [_report(cast, m) for m in meetings],
-        "timed": timed,
-        "between": {f"{a} and {b}": clearance(cast[a], cast[b]) for a, b in pairs},
+        "contacts": [_report(cast, m) for m in meetings], "timed": timed, "between": between_them,
+        "notes": [text for a, b in pairs for text in _notes(a, b, between_them[f"{a} and {b}"])],
     }
+
+
+def _notes(a, b, row):
+    """Sentences about what looks wrong between two meetings."""
+    for f in row["blades_pass_through_on_frames"]:
+        yield f"the blades of {a} and {b} pass through each other on frame {f}. Let one of them step or swing clear"
+    for one, two in ((a, b), (b, a)):
+        near = row[f"{one}_blade_to_{two}_m"]
+        if near["least"] < 0:
+            yield (f"on frame {near['frame']} the blade of {one} is {-100 * near['least']:.0f} cm inside the body of {two}. "
+                   "After a cut the two stand close, so give one of them a step-back")
 
 
 def _same_frame(meeting, pair):
@@ -110,11 +122,20 @@ def _same_frame(meeting, pair):
 
 
 def _windows(meetings, frames, fps):
-    """Frames around each meeting that belong to it and not to the next one of the same pair."""
-    for k, m in enumerate(meetings):
-        later = [n.frame for n in meetings[k + 1 :] if {s[0] for s in n.sides} == {s[0] for s in m.sides}]
-        stop = min([frames - 1] + [f - round(2 * LEAD * fps) for f in later])
-        m.window, m.last = (max(0, m.frame - round(LEAD * fps)), max(stop, m.frame) + 1), not later
+    """Frames that belong to each meeting, with weights. Those of one pair overlap and add up to 1."""
+    pairs = {}
+    for m in meetings:
+        pairs.setdefault(frozenset(actor for actor, _ in m.sides), []).append(m)
+    soft = max(1, round(FADE * fps))
+    for row in pairs.values():
+        edges = [(max(0.5 * (m.frame + n.frame), n.frame - 2 * LEAD * fps)) for m, n in zip(row, row[1:])]  # noqa: RUF007
+        for m, a, b in zip(row, [None, *edges], [*edges, None]):
+            first = 0 if a is None else max(0, int(a) - soft)
+            stop = frames if b is None else min(frames, int(b) + soft + 1)
+            t, m.window = np.arange(first, stop), (first, stop)
+            into = np.ones(len(t)) if a is None else np.clip((t - int(a) + soft) / (2 * soft), 0, 1)
+            out = np.ones(len(t)) if b is None else np.clip((int(b) + soft - t) / (2 * soft), 0, 1)
+            m.weight = into * into * (3 - 2 * into) * out * out * (3 - 2 * out)
 
 
 def _adjust(cast, meetings, placed, round_):
@@ -124,21 +145,23 @@ def _adjust(cast, meetings, placed, round_):
         (one, _), (two, _) = m.sides
         p, q = cast[one], cast[two]
         so_far = done.get((one, two), np.zeros(3)) - done.get((two, one), np.zeros(3))
+        loose = [name for name in (two, one) if name not in placed][:1]  # Has no place yet, so it can go anywhere.
         if m.along is None:
-            m.along = _crossing(p, q, m.frame, two not in placed, so_far)
+            m.along = _crossing(p, q, m.frame, bool(loose), so_far)
         gap = blade(q, m.frame, m.along[1]) - blade(p, m.frame, m.along[0])
         if round_ > 1:  # Now that they meet, let the edges touch from the side the cut came from.
             here = m.frame - m.window[0]
             normal, depth, far = side_of(p, q, slice(*m.window), here)
-            m.side = m.side or float(np.sign(far[max(0, here - 3)]) or 1.0)
+            m.side = m.side or float(np.sign(far[max(0, here - max(1, int(0.05 * p.fps)))]) or 1.0)
             gap = gap - m.side * APART * normal[here]
         worst = max(worst, float(np.linalg.norm(gap)))
         need = gap * [1, 0, 1] - so_far
-        if two not in placed:
-            q.at = [float(q.at[0] - need[0]), float(q.at[1] - need[2])]
-            placed.add(two)
+        if loose:
+            who, way = cast[loose[0]], -need if loose[0] == two else need
+            who.at = [float(who.at[0] + way[0]), float(who.at[1] + way[2])]
+            placed.add(loose[0])
         elif round_ < 2:
-            _step(p, q, m, meetings[:k], need)
+            _step(p, q, m, meetings[:k], need, so_far)
             m.moved = m.moved + need
         else:
             need = np.zeros(3)
@@ -158,20 +181,26 @@ def _able(who, frame, push):
 
 
 def _hold_apart(m, normal, depth, fps):
-    """Push both hilts so that crossing blades stay on their own side around the meeting."""
+    """Push both hilts so that blades that cross stay on one side of each other until they part.
+
+    The crossing of the meeting itself keeps the side the cut came from. Any other crossing in the
+    window, such as two guards that touch, keeps the side it is mostly on.
+    """
     here = m.frame - m.window[0]
-    lack = np.nan_to_num(np.maximum(0.0, APART - m.side * depth), nan=0.0)
-    lack[here] = 0.0
+    crossing = ~np.isnan(depth)
+    edges = np.flatnonzero(np.diff(np.r_[False, crossing, False].astype(int)))
     reach = max(1, round(0.05 * fps))
-    wide = np.array([lack[max(0, t - reach) : t + reach + 1].max() for t in range(len(lack))])
     kernel = np.hanning(2 * reach + 3)[1:-1]
-    smooth = np.convolve(np.pad(wide, reach, "edge"), kernel / kernel.sum(), "valid")
-    t = np.arange(len(lack)) - here
-    calm = np.minimum(abs(t) / 2, 1)
-    if not m.last:  # Let go once the blades have parted, at the latest when the next meeting begins.
-        parted = min(np.flatnonzero(~np.isnan(depth)).max(initial=here), len(lack) - round(0.1 * fps)) - here
-        calm = calm * np.clip(1 - (t - parted) / min(0.2 * fps, len(lack) - here - parted), 0, 1)
-    push = (m.side * smooth * calm)[:, None] * normal
+    push = np.zeros(len(depth))
+    for a, b in zip(edges[::2], edges[1::2]):
+        side = m.side if a <= here < b else float(np.sign(np.sum(depth[a:b])) or 1.0)
+        lack = np.zeros(len(depth))
+        lack[a:b] = np.maximum(0.0, APART - side * depth[a:b])
+        lack[here] = 0.0
+        wide = np.array([lack[max(0, t - reach) : t + reach + 1].max() for t in range(len(lack))])
+        push += side * np.convolve(np.pad(wide, reach, "edge"), kernel / kernel.sum(), "valid")
+    calm = np.minimum(abs(np.arange(len(depth)) - here) * 30 / fps, 1)  # Nothing on the frame of the hit itself.
+    push = (push * calm * m.weight)[:, None] * normal
     m.guard = push if m.guard is None else m.guard + push
 
 
@@ -188,8 +217,12 @@ def _crossing(p, q, frame, free, drift):
     return best[1]
 
 
-def _step(p, q, m, earlier, need):
-    """Spread a change of distance over the steps both actors take since they last met."""
+def _step(p, q, m, earlier, need, so_far):
+    """Spread a change of distance over the steps both actors take since they last met.
+
+    `so_far` is what this round has already moved the first actor towards the second, which the
+    joints do not show yet.
+    """
     chances = []
     for (actor, mark), who, sign in ((m.sides[0], p, 1.0), (m.sides[1], q, -1.0)):
         stop, source = find(who.pieces, mark)
@@ -199,9 +232,9 @@ def _step(p, q, m, earlier, need):
             if piece.name and ramp and (piece is not who.pieces[stop] or ramp[1] <= source):
                 chances.append((who, piece, sign, ramp[2]))
     total = sum(c[3] for c in chances)
-    size = float(np.linalg.norm(need))
-    if float(np.linalg.norm(need + m.moved)) > STEP * total:
-        line = (q.joints["pelvis"] - p.joints["pelvis"])[m.frame] * [1, 0, 1]
+    size = float(np.linalg.norm(need + m.moved))
+    if size > STEP * total:
+        line = (q.joints["pelvis"] - p.joints["pelvis"])[m.frame] * [1, 0, 1] - so_far
         way = "closer together" if need @ line > 0 else "further apart"
         raise ValueError(
             f"{m.name} on frame {m.frame}: the actors have to be {size:.2f} m {way}, and the {total} step(s) they take "
@@ -262,7 +295,7 @@ def _bounce(who, q, m):
     t = np.arange(end - f + 1)
     u = np.minimum(t / (3 * back), 1.0)
     behind = f - back * u * u * (3 - 2 * u)
-    give = 1.2 * t * np.exp(-t / 1.5)  # The arm is heavier than the blade and gives way for a moment.
+    give = 1.2 * t * np.exp(-40 * t / who.fps)  # The arm is heavier than the blade and gives way for a moment.
     ease = np.clip((t - 2 * back) / (end - f - 2 * back), 0, 1)
     ease = ease**3 * (10 - 15 * ease + 6 * ease**2)
     for name in ("arm_l", "blade", "blade_depth"):

@@ -222,8 +222,24 @@ class MovesTest(unittest.TestCase):
             self.assertEqual(report["actors"][actor]["dynamics"]["conflicts"], [])
         between_them = report["meetings"]["between"]["blue and red"]
         self.assertEqual(between_them["blades_pass_through_on_frames"], [])
+        self.assertEqual(report["meetings"]["notes"], [])
         side = joints["blue"]["pelvis"][0] - joints["red"]["pelvis"][0]
         self.assertGreater(side[0], 1.5)  # Placed opposite, facing the first actor.
+
+    def test_the_second_actor_may_strike_first_at_any_film_rate(self):
+        for fps, scale in ((24, 1), (30, 1.08), (60, 1)):
+            doc = {"fps": fps, "actors": [
+                {"id": "red", "moves": ["guard", "parry-low", "parry", "guard"], "start": {"at": [1, 2], "heading": 40}},
+                {"id": "blue", "scale": scale, "moves": ["guard", "thrust", "advance", "slash", "step-back", "guard"]},
+            ], "meet": [{"a": "blue.thrust.hit", "b": "red.parry-low.hit"}, {"a": "blue.slash.hit", "b": "red.parry.hit"}]}
+            plan, report = expand(doc)
+            joints = {a["id"]: rig(a, plan["frames"]) for a in plan["actors"]}
+            np.testing.assert_allclose(joints["red"]["pelvis"][0][[0, 2]], [1, 2], atol=0.05)  # Stays where the file puts it.
+            for meeting in report["meetings"]["contacts"]:
+                ends = [joints[a][j][meeting["frame"]][None] for a in ("blue", "red") for j in ("wrist_l", "sword")]
+                self.assertLess(float(np.linalg.norm(between(*ends)[0])), 0.012)
+            between_them = report["meetings"]["between"]["blue and red"]  # Guards that touch before the first cut count too.
+            self.assertEqual(between_them["blades_pass_through_on_frames"], [])
 
     def test_meetings_that_cannot_happen(self):
         def pair(red, blue, *meet, **more):
@@ -232,7 +248,13 @@ class MovesTest(unittest.TestCase):
         first = {"a": "red.slash.hit", "b": "blue.parry.hit"}
         second = {"a": "red.slash#2.hit", "b": "blue.parry#2.hit"}
         far = pair(["slash", "leap-back", "land", "slash"], ["parry", "parry"], first, second)
+        turned = pair(["parry-low", "parry"], ["thrust", "slash"], {"a": "blue.thrust.hit", "b": "red.parry-low.hit"},
+                      {"a": "blue.slash.hit", "b": "red.parry.hit"}, start={"at": [1, 2], "heading": 40})
+        near = pair(["slash", "advance", "advance", "advance", "thrust"], ["parry", "parry-low"], first,
+                    {"a": "red.thrust.hit", "b": "blue.parry-low.hit"})
         for doc, words in [
+            (turned, "0.4. m closer together.*an advance"),
+            (near, r"red.thrust.hit = .* m further apart.*a step-back"),
             (far, r"red.slash#2.hit = blue.parry#2.hit on frame \d+: the actors have to be .* m closer together.*an advance"),
             (pair(["slash"], ["parry"], {"a": "red.slash.hit", "b": "red.slash.hit"}), "same actor"),
             (pair(["slash"], ["parry"], {"a": "red.slash.hit", "b": "green.parry.hit"}), "no actor called 'green'"),

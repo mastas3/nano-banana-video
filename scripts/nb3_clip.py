@@ -16,7 +16,7 @@ import numpy as np
 from nb3_body import DEFAULT, OPTIONAL, controls
 from nb3_footing import infer, resting_place, speeds
 from nb3_mass import Rig, angles, apply, centre, direction, stack
-from nb3_motion import curve, integer, number
+from nb3_motion import integer, number
 
 BLADE = 1.055  # Metres from the left wrist to the tip at unit scale.
 PLACES = ("root", "ankle_l", "ankle_r")
@@ -28,6 +28,30 @@ FIELDS = {
     "core", "cycle", "travel", "mirror", "answers", "link", "dynamics",
 }
 OTHER = {"l": "r", "r": "l"}
+
+
+class Spline:
+    """`nb3_motion.curve` with ease "smooth", for all numbers of a channel and many times at once."""
+
+    def __init__(self, rows):
+        self.times = np.array([f for f, _ in rows], float)
+        self.values = np.array([v for _, v in rows])
+        self.slopes = np.zeros_like(self.values)
+        if len(rows) > 2:
+            pace = np.diff(self.values, axis=0) / np.diff(self.times)[:, None]
+            a, b = pace[:-1], pace[1:]
+            same = a * b > 0
+            self.slopes[1:-1] = np.where(same, 2 * a * b / np.where(same, a + b, 1.0), 0.0)
+
+    def __call__(self, t):
+        t = np.clip(t, self.times[0], self.times[-1])
+        if len(self.times) == 1:
+            return np.repeat(self.values, len(t), axis=0)
+        k = np.clip(np.searchsorted(self.times, t, "right") - 1, 0, len(self.times) - 2)
+        h = (self.times[k + 1] - self.times[k])[:, None]
+        u, a, b = (t - self.times[k])[:, None] / h, self.values[k], self.values[k + 1]
+        bend = h * u * (1 - u) * ((1 - u) * self.slopes[k] - u * self.slopes[k + 1])
+        return a + (b - a) * u * u * (3 - 2 * u) + bend
 
 
 class Move:
@@ -108,26 +132,22 @@ class Move:
         return out
 
     def _curves(self):
-        """One callable per number. A cycle sees its neighbours, so it has no seam."""
+        """One spline per channel. A cycle sees its neighbours, so it has no seam."""
         out = {}
         for name, rows in self.keys.items():
             if self.cycle:
                 shift = self.travel if name in PLACES else 0.0
                 rows = [(f + k * self.last, v + k * shift) for k in (-1, 0, 1) for f, v in rows]
-            out[name] = [
-                curve([{"f": f, "v": float(v[j])} for f, v in rows], "v", 0.0, "smooth")
-                for j in range(len(rows[0][1]))
-            ]
+            out[name] = Spline(rows)
         return out
 
     def motion(self, times):
         """Channels at clip times in source frames, as arrays. A cycle accepts any time."""
         times = np.asarray(times, float)
         turns = np.floor(times / self.last) if self.cycle else np.zeros(len(times))
-        local = (times - turns * self.last).tolist()
-        out = {}
-        for name, parts in self.curves.items():
-            value = np.array([[part(t) for part in parts] for t in local])
+        local, out = times - turns * self.last, {}
+        for name, spline in self.curves.items():
+            value = spline(local)
             if name in PLACES:
                 value = self.scale * (value + turns[:, None] * self.travel)
             out[name] = value if value.shape[1] > 1 else value[:, 0]
@@ -238,25 +258,18 @@ def figure(q, scale=1.0):
     return joints
 
 
-def slim(path, tolerance, steps=None):
+def slim(path, tolerance):
     """Fewest frames, chosen greedily, whose smooth curve stays within `tolerance` of `path`."""
     path = np.asarray(path, float)
     path = path[:, None] if path.ndim == 1 else path
-    n = len(path)
     if np.ptp(path, axis=0).max() <= tolerance:
         return [0]
-    keep = {0, n - 1}
-    for _ in range(steps or n):
-        frames = sorted(keep)
-        error = np.zeros(n)
-        for j in range(path.shape[1]):
-            at = curve([{"f": f, "v": float(path[f, j])} for f in frames], "v", 0.0, "smooth")
-            error = np.maximum(error, abs(np.array([at(t) for t in range(n)]) - path[:, j]))
-        worst = int(np.argmax(error))
-        if error[worst] <= tolerance:
-            break
-        keep.add(worst)
-    return sorted(keep)
+    keep, every = [0, len(path) - 1], np.arange(len(path))
+    while True:
+        error = abs(Spline([(f, path[f]) for f in keep])(every) - path).max(axis=1)
+        if error.max() <= tolerance:
+            return keep
+        keep = sorted({*keep, int(np.argmax(error))})
 
 
 def body_keys(q, tolerance=None):
@@ -267,12 +280,12 @@ def body_keys(q, tolerance=None):
     n = len(q["root"])
     rows = {}
     for name, path in q.items():
+        place = name in PLACES or name in OPTIONAL
         if tolerance is None:
             frames = range(n) if n == 1 or np.ptp(np.asarray(path), axis=0).max() > 0 else [0]
         else:
-            place = name in PLACES or name in OPTIONAL
             frames = slim(path, tolerance if place else 200 * tolerance)
-        digits = 10 if tolerance is None else (4 if name in PLACES else 2)
+        digits = 10 if tolerance is None else (5 if place else 3)
         for f in frames:
             value = path[f]
             rows.setdefault(f, {"f": f})[name] = (

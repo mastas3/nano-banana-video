@@ -1,0 +1,72 @@
+"""Geometry of two swords: closest points, which side a blade is on, and unwanted crossings."""
+
+from __future__ import annotations
+
+import numpy as np
+
+PASS = 0.015  # Metres beyond which crossing blades count as having passed through each other.
+
+
+def blade(p, frame, along=None, joints=None):
+    """Hilt and tip of the sword on a frame as drawn, that is after physics, or a point part of the way."""
+    hilt, tip = (joints or p.joints)["wrist_l"][frame], (joints or p.joints)["sword"][frame]
+    return (hilt, tip) if along is None else hilt + along * (tip - hilt)
+
+
+def between(a, b, c, d):
+    """Shortest vector from segments a-b to c-d, row by row, and the shares along each of them."""
+    u, v, w = b - a, d - c, a - c
+
+    def dot(x, y):
+        return np.sum(x * y, axis=1)
+
+    uu, uv, vv = np.maximum(dot(u, u), 1e-12), dot(u, v), np.maximum(dot(v, v), 1e-12)
+    uw, vw = dot(u, w), dot(v, w)
+    det = uu * vv - uv * uv
+    s = np.where(det > 1e-9, (uv * vw - vv * uw) / np.maximum(det, 1e-9), 0.0).clip(0, 1)
+    for _ in range(2):  # Alternate projections settle at once unless the segments are nearly parallel.
+        t = ((s * uv + vw) / vv).clip(0, 1)
+        s = ((t * uv - uw) / uu).clip(0, 1)
+    return c + t[:, None] * v - a - s[:, None] * u, s, t
+
+
+def side_of(p, q, part, middle, reach=0.0):
+    """Normal of the crossing over some frames, and the signed distance of q's blade along it.
+
+    The normal keeps its direction through parallel blades. The distance is NaN where the blades
+    do not cross when seen along the normal.
+    """
+    a, b, c, d = (who.joints[x][part] for who in (p, q) for x in ("wrist_l", "sword"))
+    normal = np.cross(b - a, d - c)
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+    turns = np.sign(np.sum(normal[1:] * normal[:-1], axis=1))
+    turns[turns == 0] = 1.0
+    sign = np.r_[1.0, np.cumprod(turns)]
+    normal = normal * (sign * sign[middle])[:, None]
+    depth = np.sum((c - a) * normal, axis=1)
+    _, s, t = between(a, b, c, d)
+    crossing = (s > reach) & (s < 1 - reach) & (t > reach) & (t < 1 - reach)
+    return normal, np.where(crossing, depth, np.nan), depth
+
+
+def clearance(p, q):
+    """What happens between the meetings: blades that pass through each other, blades near bodies."""
+    n = min(len(p.joints["sword"]), len(q.joints["sword"]))
+    _, depth, _ = side_of(p, q, slice(0, n), 0, 0.02)
+    through, side = [], 0.0
+    for t in range(n):  # A side counts once the blades are clearly on it, and is forgotten when they part.
+        if np.isnan(depth[t]):
+            side = 0.0
+        elif abs(depth[t]) > PASS:
+            if side and np.sign(depth[t]) != side:
+                through.append(t)
+            side = np.sign(depth[t])
+    out = {"blades_pass_through_on_frames": through}
+    for name, who, other in (("a", p, q), ("b", q, p)):
+        near = []
+        for one, two, radius in (("pelvis", "chest", 0.14), ("chest", "head", 0.12)):
+            gap, _, _ = between(who.joints["wrist_l"][:n], who.joints["sword"][:n], other.joints[one][:n], other.joints[two][:n])
+            near.append(np.linalg.norm(gap, axis=1) - radius * float(other.actor.get("scale", 1)))
+        near = np.min(near, axis=0)
+        out[f"{who.actor['id']}_blade_to_{other.actor['id']}_m"] = {"least": round(float(near.min()), 3), "frame": int(near.argmin())}
+    return out

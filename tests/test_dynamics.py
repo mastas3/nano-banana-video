@@ -341,6 +341,59 @@ class DynamicsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "four frames"):
             dynamics.correct(controls([{"f": 0}], 3), FPS, {})
 
+    def test_a_raised_floor_is_not_a_leap(self):
+        for lift in (0.2, 0.3, 1.0):
+            still = [{"f": 0, "root": [0, 0.85 + lift, 0], "ankle_l": [0.2, 0.075 + lift, 0.1], "ankle_r": [-0.2, 0.075 + lift, -0.1]}]
+            for frames in (200, 300, 600):
+                actor = {"keys": still, "dynamics": {}}
+                with self.assertRaisesRegex(ValueError, "no foot on the ground.*contacts.*ground"):
+                    dynamics.perform(actor, frames, FPS)
+                samples, report = dynamics.perform({**actor, "allow_miss": True}, frames, FPS)
+                self.assertTrue(report["conflicts"])
+                self.assertTrue(all(np.isfinite(s["root"]).all() for s in samples))
+            for fix in ({"physics": {"ground": lift}}, {"dynamics": {"contacts": [{"foot": s, "from": 0, "to": 299} for s in "lr"]}}):
+                samples, report = dynamics.perform({**actor, **fix}, 300, FPS)
+                self.assertEqual((report["conflicts"], report["flights"]), ([], []))
+                self.assertLess(report["pelvis_moved"]["max_m"], 0.02)
+        # A platform that is climbed at the end, with nobody told about it.
+        climb = [{"f": 0, "root": [0, 0.85, 0], **feet(0)}, {"f": 40, "root": [0, 0.85, 0], **feet(0)},
+                 {"f": 60, "root": [0.4, 1.15, 0], **feet(0.4, 0.375)}]
+        with self.assertRaisesRegex(ValueError, "contacts"):
+            dynamics.perform({"keys": climb, "dynamics": {}}, 110, FPS)
+        # In the air from the first frame to the last, on purpose.
+        fall = [{"f": 0, "root": [0, 9, 0]}, {"f": 15, "root": [0, 9 - 0.5 * G / 16, 0]}, {"f": 30, "root": [0, 9 - 0.5 * G / 4, 0]},
+                {"f": 60, "root": [0, 9 - 0.5 * G, 0]}]
+        for keys, frames in ((fall, 61), ([{"f": 0, "root": [0, 2, 0]}, {"f": 29, "root": [1, 2.2, 0]}], 30)):
+            self.assertEqual(dynamics.perform({"keys": keys, "dynamics": {}}, frames, FPS)[1]["conflicts"], [])
+
+    def test_turns_settle_or_say_that_they_did_not(self):
+        import nb3_flight
+
+        def turning(channel, degrees, fps, up, air):
+            """A standing jump with a tuck and a full or half turn."""
+            down, size = up + air, {"l": 0.1, "r": -0.1}
+            stand = {"root": [0, 0.85, 0], **{f"ankle_{s}": [2 * z, 0.075, z] for s, z in size.items()}}
+            top = {"root": [0, 0.85 + G * (air / fps) ** 2 / 8, 0], "lean": 50}
+            top.update({f"ankle_{s}": [z, top["root"][1] - 0.4, z] for s, z in size.items()})
+            keys = [{"f": 0, **stand, channel: 0}, {"f": up, **stand, channel: 0}, {"f": up + air // 2, **top}, {"f": down, **stand, channel: degrees}]
+            contacts = [{"foot": s, "from": a, "to": b} for s in "lr" for a, b in ((0, up), (down, down + up))]
+            return {"keys": keys, "dynamics": {"contacts": contacts}, "allow_miss": True}, down + up + 1, fps
+
+        for args in (("roll", -360, 60, 40, 36), ("roll", 360, 60, 45, 34), ("yaw", 180, 12, 10, 6), ("yaw", -180, 25, 20, 13)):
+            _, report = dynamics.perform(*turning(*args))
+            spread = max(f["spin"]["momentum_spread"] for f in report["flights"])
+            if spread > 0.1 or report["rounds"] >= nb3_flight.ROUNDS:
+                self.assertTrue([n for n in report["notes"] if "momentum" in n or "settle" in n], (args, spread))
+            else:
+                self.assertLess(spread, 0.1)
+        limit = nb3_flight.ROUNDS
+        nb3_flight.ROUNDS = 2
+        try:
+            _, report = dynamics.perform(*turning("roll", -360, 60, 40, 36))
+        finally:
+            nb3_flight.ROUNDS = limit
+        self.assertRegex(" ".join(report["notes"]), "did not settle")
+
     def test_command_writes_a_plan_the_body_command_renders(self):
         frames, keys = hop()
         plan = {"width": 96, "height": 64, "frames": frames, "actors": [
@@ -382,6 +435,24 @@ class DynamicsTest(unittest.TestCase):
             source.write_text(json.dumps(plan))
             with self.assertRaisesRegex(SystemExit, "dynamics"):
                 run(source)
+
+    def test_assets_stay_reachable_from_another_folder(self):
+        frames, keys = hop()
+        art = {"head": "art/face.png", "drawings": "art/poses.json"}
+        plan = {"width": 96, "height": 64, "frames": frames, "plate": "art/plate.png",
+                "actors": [{"id": "a", "keys": keys, "dynamics": {}, **art}]}
+        parser = argparse.ArgumentParser()
+        dynamics.add_parser(parser.add_subparsers())
+        with tempfile.TemporaryDirectory() as folder:
+            source, fixed = Path(folder) / "plan.json", Path(folder) / "deep/er/fixed.json"
+            source.write_text(json.dumps(plan))
+            args = parser.parse_args(["dynamics", str(source), "-o", str(fixed)])
+            with redirect_stdout(io.StringIO()):
+                args.func(args)
+            result = json.loads(fixed.read_text())
+            for owner, name in ((result, "plate"), (result["actors"][0], "head"), (result["actors"][0], "drawings")):
+                there = (fixed.parent / owner[name]).resolve()
+                self.assertEqual(there.parent, (Path(folder) / "art").resolve(), name)
 
 
 if __name__ == "__main__":

@@ -16,10 +16,10 @@ from nb3_chain import SECOND, THIRD, WIDTH, Nodes, minimise, stencil
 from nb3_footing import G, LEG, REST, authored, infer
 from nb3_mass import FOOT, Rig, apply, centre, stack
 from nb3_motion import number
-from nb3_spin import find, level, retime
+from nb3_spin import find, level, retime, roll_off
 
 OPTIONS = {"gravity": 1.0, "friction": 0.9, "max_force": 5.0, "spin": True}
-ROUNDS, SETTLED = 10, 3e-3  # Metres of change at which the sequence stops.
+ROUNDS, SETTLED, STEADY = 40, 3e-3, 0.5  # Most rounds, and the metres and degrees of change that end them.
 BODY_HZ, FOOT_HZ = 3.5, 5.0  # Faster detail than this is smoothed on purpose.
 TIP = 2.0  # Price of a centre of pressure one metre outside the feet, per frame.
 STRAIGHT = 0.985  # Share of full leg length the solver keeps to, short of a locked knee.
@@ -90,10 +90,17 @@ class Problem:
     def solve(self):
         """Alternate turning, feet and travel until nothing moves, then remove the remainder."""
         for self.rounds in range(1, ROUNDS + 1):
+            before = [self.now[name] for name in ("roll", "yaw")]
             self.turn()
             self.swing()
-            if self.travel(0.3 * (self.rounds - 1)) < SETTLED:
+            moved = self.travel(0.3 * (self.rounds - 1))
+            turned = max(float(abs(self.now[name] - old).max()) for name, old in zip(("roll", "yaw"), before))
+            if moved < SETTLED and turned < STEADY:
                 break
+        else:
+            what = f"the pelvis by {100 * moved:.1f} cm" if moved >= SETTLED else f"the turn by {turned:.1f} degrees"
+            self.notes.append(f"the solver did not settle: the last of {ROUNDS} rounds still moved {what}. "
+                              "Check the report, give the flight more frames, or author it closer to a real jump.")
         self.finish()
         return self
 
@@ -103,8 +110,22 @@ class Problem:
             self.now.update(
                 retime(self.q, self.now, joints, self.spins, self.footing.stance, self.fps)
             )
-        self.now.update(level(self.q, self.now, self.footing, self.fps))
+        flat = {"foot_" + side: self.q["foot_" + side] for side in "lr"}
+        self.pitch = {**flat, **level(self.q, self.now, self.footing, self.fps)}
+        self.toes()
         self.frames = self.rig.frames(self.now)
+
+    def toes(self):
+        """Pitch of the feet in the air, for the ankles of the moment."""
+        for side in "lr":
+            name, floor = "foot_" + side, self._under(side)
+            if floor is None:
+                self.now[name] = self.pitch[name]
+                continue
+            # An ankle drawn below the floor means a lower floor there, not a foot inside it.
+            floor = np.where(self.footing.on[side], -np.inf, np.minimum(floor, self.want_ankles[side][:, 1]))
+            height = self.ankles[side][:, 1] - floor + REST * self.scale
+            self.now[name] = roll_off(self.pitch[name], self.now["roll"], height, self.scale)
 
     def joints(self):
         return self.rig.joints(self.now, self.root, self.ankles, self.frames)
@@ -115,6 +136,7 @@ class Problem:
         inverse = self.link()
         loose = np.zeros((self.n, 1), bool)  # Standing frames where reach beats the path.
         for _ in range(16):
+            self.toes()
             error = np.where(loose, 0.0, goal - centre(self.joints()))
             if abs(error).max() < 1e-11:
                 break
@@ -166,16 +188,20 @@ class Problem:
         hips = self.rig.hips(self.want, self.want_base)[side]
         return np.linalg.norm(hips - self.want_ankles[side], axis=1)
 
-    def _floor(self, side):
-        """Lowest ankle height in the air: the lower of the contacts around it, or as authored."""
+    def _under(self, side):
+        """Lower ankle height of the contacts before and after each frame, or None without any."""
         on, height = self.footing.on[side], self.footing.at[side][:, 1]
-        t = np.arange(self.n)
-        if not on.any():
-            return self.want_ankles[side][:, 1]
-        known = np.flatnonzero(on)
+        known, t = np.flatnonzero(on), np.arange(self.n)
+        if not len(known):
+            return None
         before = known[np.clip(np.searchsorted(known, t, "right") - 1, 0, None)]
         after = known[np.clip(np.searchsorted(known, t), 0, len(known) - 1)]
-        return np.minimum(np.minimum(height[before], height[after]), self.want_ankles[side][:, 1])
+        return np.minimum(height[before], height[after])
+
+    def _floor(self, side):
+        """Lowest ankle height in the air: the lower of the contacts around it, or as authored."""
+        under, drawn = self._under(side), self.want_ankles[side][:, 1]
+        return drawn if under is None else np.minimum(under, drawn)
 
     def link(self):
         """Centre of mass now, and how the pelvis moves when it moves."""

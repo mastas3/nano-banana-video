@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from nb3_body import bake, controls
@@ -127,8 +128,8 @@ def draw(canvas, actor, frame, view, ppm, head):
         path(points["wrist_l"], points["sword"], 0.018, "#fff4de")
 
 
-def render(plan, output, report=None, tracks=None):
-    doc = json.loads(plan.read_text(encoding="utf8"))
+def scene(doc, base):
+    """Read everything that shapes the picture of a performance, but not the movement."""
     fps, count = integer(doc.get("fps", 60), 1), integer(doc["frames"], 1)
     w, h = integer(doc["width"], 2), integer(doc["height"], 2)
     if w % 2 or h % 2 or not doc["actors"]:
@@ -138,14 +139,10 @@ def render(plan, output, report=None, tracks=None):
     yaw = number(doc.get("camera_yaw", 12))
     if ppm <= 0 or origin.shape != (2,) or not np.isfinite(origin).all():
         raise ValueError("invalid camera origin or scale")
-
-    def view(points):
-        return project(points, origin, ppm, yaw)
-
-    inputs = {plan.resolve()}
+    inputs = set()
 
     def still(name, mode):
-        file = (plan.parent / name).resolve()
+        file = (base / name).resolve()
         inputs.add(file)
         with Image.open(file) as src:
             return src.convert(mode)
@@ -157,12 +154,36 @@ def render(plan, output, report=None, tracks=None):
             "RGB", (w, h), ImageColor.getrgb(doc.get("background", "#142033"))
         )
         ImageDraw.Draw(bg).line([(0, origin[1]), (w, origin[1])], "#516477", width=2)
-    stats, cast, log = {}, [], {}
+    cast, names = [], set()
     for actor in doc["actors"]:
         name = actor["id"]
-        if not isinstance(name, str) or not name.isidentifier() or name in stats:
+        if not isinstance(name, str) or not name.isidentifier() or name in names:
             raise ValueError("each actor needs a unique identifier")
-        scale = number(actor.get("scale", 1))
+        names.add(name)
+        if number(actor.get("head_width", 0.36)) <= 0:
+            raise ValueError("positive head_width required")
+        cast.append((actor, still(actor["head"], "RGBA") if actor.get("head") else None))
+    return SimpleNamespace(
+        size=(w, h),
+        fps=fps,
+        count=count,
+        bg=bg,
+        ppm=ppm,
+        view=lambda points: project(points, origin, ppm, yaw),
+        cast=cast,
+        inputs=inputs,
+    )
+
+
+def perform(doc):
+    """Check every actor, then simulate them together in order from the first frame.
+
+    Each step gives one (joints, panels, checks) per actor. Hair and cloth carry
+    their motion from frame to frame, so this can never start in the middle.
+    """
+    fps, count = integer(doc.get("fps", 60), 1), integer(doc["frames"], 1)
+    moves = []
+    for actor in doc["actors"]:
         options = actor.get("physics", {})
         if not isinstance(options, dict) or options.keys() - {
             "ground",
@@ -173,24 +194,49 @@ def render(plan, output, report=None, tracks=None):
             "preroll",
         }:
             raise ValueError("unexpected physics settings")
-        if number(actor.get("head_width", 0.36)) <= 0:
-            raise ValueError("positive head_width required")
-        seq = bake(
-            controls(actor["keys"], count),
-            fps,
-            actor.get("pieces", []),
-            scale,
-            strict=not actor.get("allow_miss", False),
-            **options,
+        moves.append(
+            bake(
+                controls(actor["keys"], count),
+                fps,
+                actor.get("pieces", []),
+                number(actor.get("scale", 1)),
+                strict=not actor.get("allow_miss", False),
+                **options,
+            )
         )
-        head = still(actor["head"], "RGBA") if actor.get("head") else None
-        cast.append((actor, seq, head))
-        stats[name] = {
+    return zip(*moves)
+
+
+def picture(shot, frames):
+    """Draw one frame of the whole cast. It depends only on that frame's tracks."""
+    canvas = shot.bg.copy()
+    for (actor, head), frame in zip(shot.cast, frames):
+        draw(canvas, actor, frame, shot.view, shot.ppm, head)
+    return canvas
+
+
+def record(stats, name, i, qa):
+    """Keep the worst reach, attachment and strain of one actor."""
+    rec = stats.setdefault(
+        name,
+        {
             "max_miss_m": 0.0,
             "max_pin_error_m": 0.0,
             "peak_strain": 0.0,
             "peak_frame": 0,
-        }
+        },
+    )
+    rec["max_miss_m"] = max([rec["max_miss_m"], *qa["misses"].values()])
+    rec["max_pin_error_m"] = max(rec["max_pin_error_m"], qa["pin_error"])
+    if qa["peak_strain"] > rec["peak_strain"]:
+        rec.update(peak_strain=qa["peak_strain"], peak_frame=i)
+
+
+def render(plan, output, report=None, tracks=None):
+    doc = json.loads(plan.read_text(encoding="utf8"))
+    shot, moves = scene(doc, plan.parent), perform(doc)
+    (w, h), fps, count = shot.size, shot.fps, shot.count
+    inputs, stats, log = {plan.resolve()} | shot.inputs, {}, {}
     paths = [p.resolve() for p in (output, tracks, report) if p is not None]
     if set(paths) & inputs or len(set(paths)) != len(paths):
         raise ValueError("use distinct input and output paths")
@@ -224,26 +270,16 @@ def render(plan, output, report=None, tracks=None):
             str(movie),
         ]
         with subprocess.Popen(command, stdin=subprocess.PIPE) as proc:
-            for i in range(count):
-                canvas = bg.copy()
-                for actor, seq, head in cast:
+            for i, frames in enumerate(moves):
+                for (actor, _), (joints, panels, qa) in zip(shot.cast, frames):
                     name = actor["id"]
-                    frame = next(seq)
-                    joints, panels, qa = frame
-                    rec = stats[name]
-                    rec["max_miss_m"] = max([rec["max_miss_m"], *qa["misses"].values()])
-                    rec["max_pin_error_m"] = max(
-                        rec["max_pin_error_m"], qa["pin_error"]
-                    )
-                    if qa["peak_strain"] > rec["peak_strain"]:
-                        rec.update(peak_strain=qa["peak_strain"], peak_frame=i)
+                    record(stats, name, i, qa)
                     if tracks:
                         for part, pos in joints.items():
                             log.setdefault(name + "." + part, []).append(pos)
                         for j, panel in enumerate(panels):
                             log.setdefault(f"{name}.piece_{j}", []).append(panel)
-                    draw(canvas, actor, frame, view, ppm, head)
-                proc.stdin.write(canvas.tobytes())
+                proc.stdin.write(picture(shot, frames).tobytes())
             proc.stdin.close()
             if proc.wait():
                 raise RuntimeError("body preview encoding failed")

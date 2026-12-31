@@ -17,7 +17,8 @@ python3 scripts/nb3_video.py drift review.json -o drift.json --sheet drift.png
 ```
 
 - `refs`: approved drawings, ideally 4 to 8 poses, transparent. One works, but the noise
-  floors then replace the measured spread.
+  floors then replace the measured spread. A reference without a readable figure is not used
+  and appears under `warnings`. If none is left, the command stops.
 - `cels`, `film` (or `frames`, a folder) and `palette` are optional. Give `cels` or a film.
   Set `"cels_have_lighting": true` if cels are already graded.
 - Shot `end` is exclusive. Per character give one of: `mask` (an image of the box or frame,
@@ -25,6 +26,9 @@ python3 scripts/nb3_video.py drift review.json -o drift.json --sheet drift.png
   character, same grade, static camera), or `box` alone.
 - `embeddings`: an `.npz` computed elsewhere. Array `ref:<name>` is n by d; queries are
   `<name>:<frame>`, `<name>:<shot id>` or `<name>:<cel file name or stem>`.
+- All images of a `frames` folder must have one size. The error names the first that differs.
+- Outputs may not replace an input or lie among the frames. Keep the sheet out of the cels
+  folder as well, or it is read as a cel next time.
 - `freeze_seconds` (default 0.5) sets how long a held picture is reported.
 
 ## Which input to trust

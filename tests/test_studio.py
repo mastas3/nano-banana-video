@@ -15,8 +15,10 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import nb3_dynamics  # noqa: E402
 import nb3_film  # noqa: E402
 import nb3_moves  # noqa: E402
+import nb3_poses  # noqa: E402
 import nb3_stage as stage  # noqa: E402
 
 CLI = [sys.executable, str(ROOT / "scripts" / "nb3_video.py")]
@@ -193,6 +195,32 @@ class Studio(unittest.TestCase):
         art.unlink()
         with self.assertRaisesRegex(ValueError, "missing drawing"):
             nb3_film.render(film, out)
+
+    def test_film_asks_for_drawings_and_refuses_broken_ones(self):
+        _, art = self.drawn_hop()
+        shots = [{"id": "side", "kind": "body", "plan": "hop.json", "start": 0},
+                 {"id": "front", "take": "side", "start": 20, "set": {"camera_yaw": 100}}]
+        film = self.save("film.json", {"width": 320, "height": 180, "fps": 60, "frames": 72, "shots": shots})
+        for _ in range(2):  # The second time every part comes from the cache.
+            told = []
+            nb3_film.render(film, workers=2, say=told.append)
+            told = [t for t in told if "another drawing" in t]
+            self.assertTrue(told and all(t.startswith("front: hero needs another drawing on plan frames ") for t in told))
+            spans = [tuple(map(int, s.split("-"))) for s in told[0].split("frames ")[1].split(" (")[0].split(", ") if s != "..."]
+            self.assertTrue(all(20 <= a <= b <= 71 for a, b in spans), spans)
+        Image.open(art).convert("RGB").save(art)
+        done = []
+        with self.assertRaisesRegex(ValueError, art.name):
+            nb3_film.render(film, workers=2, say=done.append)
+        self.assertEqual(done, [])
+
+    def test_poses_are_chosen_from_the_corrected_motion(self):
+        doc = hop()
+        doc["actors"][0]["dynamics"] = {}
+        fixed = nb3_dynamics.correct_plan(doc)[0]
+        (_, a), (_, b), (_, c) = (nb3_poses.performance(d) for d in (doc, fixed, hop()))
+        np.testing.assert_allclose(a["pelvis"], b["pelvis"], atol=1e-3)
+        self.assertGreater(np.abs(a["pelvis"] - c["pelvis"]).max(), 0.01)
 
     def test_mistakes_are_one_readable_line(self):
         doc = hop(camera="auto")

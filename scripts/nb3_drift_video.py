@@ -23,8 +23,13 @@ def frames(source):
     """Yield RGB uint8 arrays. Only the current frame is held."""
     source = Path(source)
     if source.is_dir():
+        size = None
         for path in image_files(source):
             with Image.open(path) as image:
+                size = size or image.size
+                if image.size != size:
+                    raise ValueError("Frame %s is %dx%d, the frames before it are %dx%d"
+                                     % (path, *image.size, *size))
                 yield np.array(image.convert("RGB"))
         return
     if not source.is_file():

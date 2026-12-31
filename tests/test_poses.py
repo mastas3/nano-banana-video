@@ -56,8 +56,8 @@ class Choose(unittest.TestCase):
         self.assertGreaterEqual(min(b - a for _, a, b in spans), 2)
         self.assertTrue(covers(spans, 12))
         for words, kw in (
-            ("cannot cover", {"count": 1, "required": [1, 6]}),
-            ("cannot cover", {"count": 5, "hold": 3}),
+            ("2 required", {"count": 1, "required": [1, 6]}),
+            ("at most --count 4", {"count": 5, "hold": 3}),
             ("outside", {"count": 2, "required": [12]}),
             ("does not fit", {"count": 1, "hold": 13}),
             ("either", {"count": 2, "tolerance": 1.0}),

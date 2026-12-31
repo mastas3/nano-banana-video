@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 from nb3_body import bake, controls
 from nb3_motion import integer, number, paint
+from nb3_outputs import separate
 from PIL import Image, ImageColor, ImageDraw, ImageOps
 
 
@@ -349,10 +350,8 @@ def render(plan, output, report=None, tracks=None):
         aim(doc, shot, {name: np.array(rows) for name, rows in whole.items()})
     (w, h), fps, count = shot.size, shot.fps, shot.count
     inputs, stats, log = {plan.resolve()} | shot.inputs, {}, {}
-    paths = [p.resolve() for p in (output, tracks, report) if p is not None]
-    if set(paths) & inputs or len(set(paths)) != len(paths):
-        raise ValueError("use distinct input and output paths")
-    for path in paths:
+    separate({"-o": output, "--tracks": tracks, "--report": report}, {"an input": inputs})
+    for path in (p.resolve() for p in (output, tracks, report) if p is not None):
         path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         movie = Path(temp) / "movie.mp4"

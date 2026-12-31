@@ -25,6 +25,7 @@ from nb3_dynamics import perform as weigh
 from nb3_joins import Library
 from nb3_mass import apply, stack, turn
 from nb3_motion import integer, number
+from nb3_outputs import separate
 from nb3_perform import Performer
 from nb3_timeline import events_for, frame_at
 
@@ -188,10 +189,10 @@ def _run(args):
         return "\n".join(rows)
     if args.source is None or args.output is None:
         raise ValueError(f"{args.action} needs a source file and -o")
-    paths = [p.resolve() for p in (args.source, args.output, args.report) if p]
-    if len(set(paths)) != len(paths):
-        raise ValueError("use distinct input and output paths")
-    doc = json.loads(args.source.read_text(encoding="utf8"))
+    doc, home = json.loads(args.source.read_text(encoding="utf8")), args.source.parent
+    cues = doc.get("timeline")
+    separate({"-o": args.output, "--report": args.report},
+             {"the source": args.source, "the timeline": home / cues if isinstance(cues, str) else None})
     if args.action == "extract":
         if not (args.actor and args.range and args.name):
             raise ValueError("extract needs --actor, --range and --name")

@@ -54,12 +54,13 @@ class Review:
         self.doc = doc
         self.inputs = {self.path}
         self.profiles, self.refs, self.cels = {}, {}, {}
+        self.warnings = []
         for item in doc["characters"]:
             name = item.get("name")
             if not name or not item.get("refs"):
                 raise ValueError("Every character needs a 'name' and 'refs'")
             files = [self.file(f, "reference of " + name) for f in item["refs"]]
-            figures = [f for f in map(load_figure, files) if f]
+            figures = self.references(name, files)
             self.profiles[name] = features.Profile(name, figures, item.get("palette"))
             self.refs[name] = figures
             if item.get("cels"):
@@ -76,6 +77,23 @@ class Review:
         if doc.get("embeddings"):
             with np.load(str(self.file(doc["embeddings"], "embeddings")), allow_pickle=False) as data:
                 self.embed = {k: np.atleast_2d(data[k]).astype(float) for k in data.files}
+
+    def references(self, name, files):
+        """The figures of a character's approved drawings. Says which ones could not be read."""
+        found, lost = [], []
+        for path in files:
+            figure = load_figure(path)
+            if figure is None or features.erode(figure[1]).sum() < 40:
+                lost.append(path.name)
+            else:
+                found.append(figure)
+        where = "no figure found in %s. Use transparent pictures" % ", ".join(lost)
+        if not found:
+            raise ValueError("Character %r has no usable reference drawing, %s" % (name, where))
+        if lost:
+            self.warnings.append("%d of %d references of %r were not used, %s"
+                                 % (len(lost), len(files), name, where))
+        return found
 
     def file(self, name, what):
         path = (self.base / name).resolve()

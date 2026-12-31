@@ -43,8 +43,36 @@ class CelTest(unittest.TestCase):
 
     def test_refuses_to_overwrite_an_input(self):
         for target in (self.path, self.base / "ref0.png", self.base / "cels" / "c00.png"):
-            with self.assertRaisesRegex(ValueError, "separate from every input"):
+            with self.assertRaisesRegex(ValueError, "would replace"):
                 drift.run(self.path, target)
+            other = target.with_name(target.name.upper())
+            if other.exists():  # this disk ignores case
+                with self.assertRaisesRegex(ValueError, "would replace"):
+                    drift.run(self.path, other)
+        with self.assertRaisesRegex(ValueError, "same file"):
+            drift.run(self.path, self.base / "both.png", self.base / "BOTH.png")
+        with self.assertRaisesRegex(ValueError, "folder of frames or cels"):
+            drift.run(self.path, None, self.base / "cels" / "sheet.png")
+
+    def test_unreadable_references_are_reported(self):
+        rng = np.random.RandomState(4)
+        noise = Image.fromarray(rng.randint(0, 255, (90, 90, 3)).astype(np.uint8))
+        noise.save(self.base / "noise.png")
+        Image.new("RGBA", (90, 90)).save(self.base / "blank.png")
+        doc = json.loads(self.path.read_text())
+        hero = doc["characters"][0]
+        kept = hero["refs"]
+        hero["refs"] = [*kept, "noise.png", "blank.png"]
+        path = self.base / "some.json"
+        path.write_text(json.dumps(doc))
+        warned = " ".join(drift.run(path)["warnings"])
+        self.assertIn("noise.png", warned)
+        self.assertIn("blank.png", warned)
+        self.assertNotIn(kept[0], warned)
+        hero["refs"] = ["noise.png", "blank.png"]
+        path.write_text(json.dumps(doc))
+        with self.assertRaisesRegex(ValueError, "mira.*noise.png.*blank.png"):
+            drift.run(path)
 
     def test_supplied_embeddings_are_used(self):
         unit = np.eye(4)
@@ -139,6 +167,12 @@ class FilmTest(unittest.TestCase):
         path.write_text(json.dumps({"characters": [{"name": "a", "refs": ["missing.png"]}]}))
         with self.assertRaisesRegex(ValueError, "Missing reference of a"):
             drift.run(path)
+
+    def test_frames_of_mixed_size_name_the_file(self):
+        for i, size in enumerate([(64, 48), (64, 48), (32, 24)]):
+            Image.new("RGB", size, (40 * i, 90, 90)).save(self.base / ("%06d.png" % i))
+        with self.assertRaisesRegex(ValueError, "000002.png is 32x24.*64x48"):
+            list(video.frames(self.base))
 
 
 if __name__ == "__main__":

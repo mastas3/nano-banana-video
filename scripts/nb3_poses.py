@@ -6,16 +6,18 @@ Reads a body scene, never calls an image service. The sheet is read back by nb3_
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import numpy as np
-from nb3_body import controls, pose
+from nb3_body import pose
+from nb3_dynamics import perform
 from nb3_motion import integer, number
-from nb3_skeleton import JOINTS, LIMBS, SEGMENTS, camera, cost_matrix, difference, features
-from PIL import Image, ImageColor
+from nb3_outputs import same, separate
+from nb3_sheet import compare, finished, lend, read_sheet, write_sheet
+from nb3_skeleton import JOINTS, cost_matrix, features
 
-KEYS = {"green": "#00FF00", "magenta": "#FF00FF", "blue": "#0000FF"}
+__all__ = ["choose", "extend", "lend", "performance", "write_sheet"]
+HOLD, TOLERANCE = 4, 10.0
 
 
 def choose(cost, count=None, tolerance=None, required=(), hold=1, reuse=False):
@@ -40,6 +42,35 @@ def choose(cost, count=None, tolerance=None, required=(), hold=1, reuse=False):
             raise ValueError(f"required frame {r} is outside the {n} frames")
     many = n if count is None else integer(count, 1)
     total = np.concatenate([np.zeros((n, 1)), np.cumsum(cost, axis=1)], axis=1)
+    price = prices(cost, need, hold, tolerance)
+    best = np.full(n + 1, np.inf)
+    best[0] = 0
+    back = []
+    for _ in range(many):
+        table = best[:, None] + price
+        back.append(table.argmin(axis=0))
+        best = table.min(axis=0)
+        if tolerance is not None and np.isfinite(best[n]):
+            break
+    if not np.isfinite(best[n]):
+        raise ValueError(explain(cost, need, hold, tolerance, count))
+    spans, b = [], n
+    for step in reversed(back):
+        a = int(step[b])
+        mine = [r for r in need if a <= r < b]
+        sums = total[a:b, b] - total[a:b, a]
+        if tolerance is not None:
+            sums = np.where(cost[a:b, a:b].max(axis=1) <= tolerance, sums, np.inf)
+        spans.append((mine[0] if mine else a + int(sums.argmin()), a, b))
+        b = a
+    spans.reverse()
+    return recur(cost, spans, need, hold, tolerance) if reuse else spans
+
+
+def prices(cost, need, hold, tolerance):
+    """price[a, b]: smallest summed cost of one drawing for frames a to b, infinite when not allowed."""
+    n = len(cost)
+    total = np.concatenate([np.zeros((n, 1)), np.cumsum(cost, axis=1)], axis=1)
     inside = np.searchsorted(need, np.arange(n + 1))  # required frames before each boundary
     price = np.full((n + 1, n + 1), np.inf)
     for a in range(n):
@@ -56,31 +87,54 @@ def choose(cost, count=None, tolerance=None, required=(), hold=1, reuse=False):
         low[held > 1] = np.inf
         low[: hold - 1] = np.inf
         price[a, a + 1 :] = low
-    best = np.full(n + 1, np.inf)
-    best[0] = 0
-    back = []
-    for _ in range(many):
-        table = best[:, None] + price
-        back.append(table.argmin(axis=0))
-        best = table.min(axis=0)
-        if tolerance is not None and np.isfinite(best[n]):
-            break
-    if not np.isfinite(best[n]):
-        why = f"a hold of {hold}" + (f" and required frames {need}" if need else "")
-        if tolerance is not None:
-            why += f" within a tolerance of {tolerance:g}"
-        raise ValueError(f"{len(back)} drawings cannot cover {n} frames with {why}")
-    spans, b = [], n
-    for step in reversed(back):
-        a = int(step[b])
-        mine = [r for r in need if a <= r < b]
-        sums = total[a:b, b] - total[a:b, a]
-        if tolerance is not None:
-            sums = np.where(cost[a:b, a:b].max(axis=1) <= tolerance, sums, np.inf)
-        spans.append((mine[0] if mine else a + int(sums.argmin()), a, b))
-        b = a
-    spans.reverse()
-    return recur(cost, spans, need, hold, tolerance) if reuse else spans
+    return price
+
+
+def covered(price):
+    """Which boundaries can be reached from frame 0 with allowed spans."""
+    done = np.zeros(len(price), bool)
+    done[0] = True
+    for a in range(len(price) - 1):
+        if done[a]:
+            done |= np.isfinite(price[a])
+    return done
+
+
+def explain(cost, need, hold, tolerance, count):
+    """Name the frame that makes a choice impossible, and the option that would help."""
+    n = len(cost)
+    price = prices(cost, need, hold, tolerance)
+    done = covered(price)
+    if done[-1]:  # only the number of drawings is wrong
+        if count < len(need):
+            return f"--count {count} is less than the {len(need)} required frames"
+        if count * hold > n:
+            most = f"use at most --count {n // hold}, or --hold {n // count}" if count <= n else "use fewer"
+            return f"--count {count} drawings cannot all be held for {hold} of the {n} frames, {most}"
+        return f"--count {count} drawings cannot cover the frames, try another number"
+    alone = [t for t in (need or range(n)) if not np.isfinite(price[: t + 1, t + 1 :]).any()]
+    alone = alone or [t for t in range(n) if not np.isfinite(price[: t + 1, t + 1 :]).any()]
+    t = alone[0] if alone else int(np.flatnonzero(done)[-1])
+    options = []
+    shorter = [h for h in range(hold - 1, 0, -1) if covered(prices(cost, need, h, tolerance))[-1]]
+    if shorter:
+        options.append(f"--hold {shorter[0]}")
+    loose = covered(prices(cost, need, hold, None))[-1]
+    if loose:  # the tolerance is what stops it
+        low, high = tolerance, float(cost.max())
+        while high - low > max(0.25, 0.01 * high):
+            middle = (low + high) / 2
+            low, high = (low, middle) if covered(prices(cost, need, hold, middle))[-1] else (middle, high)
+        options.append(f"--tolerance {np.ceil(high * 2) / 2:g}")
+        why = f"frame {t} moves too fast to hold one drawing for {hold} frames within a tolerance of "
+        why += f"{tolerance:g}"
+    else:
+        near = [r for r in need if abs(r - t) < 2 * hold]
+        words = ", ".join(map(str, near[:-1])) + f" and {near[-1]}" if len(near) > 1 else str(t)
+        why = f"required frames {words} are too close together to hold each for {hold} frames"
+    if t in need:
+        options.append(f"leave frame {t} out of --require" if loose else "require fewer of them")
+    return f"{why}. Use " + ", or ".join(options)
 
 
 def assign(cost, drawings, need, hold):
@@ -129,37 +183,38 @@ def recur(cost, spans, need, hold, tolerance):
                 after, _ = assign(cost, fewer, need, hold)
                 if max(cost[e, a:b].max() for e, a, b in after) <= tolerance:
                     drawings, now = fewer, after
-    # Two spans of one drawing that touch are one span.
-    out = [now[0]]
-    for d, a, b in now[1:]:
+    return joined(now)
+
+
+def joined(spans):
+    """Two spans of one drawing that touch are one span."""
+    out = [spans[0]]
+    for d, a, b in spans[1:]:
         out[-1:] = [(d, out[-1][1], b)] if d == out[-1][0] else [out[-1], (d, a, b)]
     return out
 
 
-def lend(f, spans):
-    """Limbs that a drawing hides but its span shows, and the drawing to take them from instead.
+def extend(cost, sheet, add, hold=None, reuse=False):
+    """Spans for the drawings a sheet uses plus the frames in add, and no others.
 
-    Returns one {limb: drawn frame} per span. The choice holds for a whole span, so nothing flickers.
+    The new frames are drawn themselves. Without a hold, spans may be as short as the sheet has them.
+    Drawings return at several times only if they already did, or with reuse.
     """
-    names, drawings = list(SEGMENTS), sorted({d for d, _, _ in spans})
-    share = {}
-    for limb, parts in LIMBS.items():
-        area = [sum(sum(bone[2:]) for bone in SEGMENTS[p]) for p in parts]
-        share[limb] = f["shown"][:, [names.index(p) for p in parts]] @ (area / np.sum(area))
-    loans = []
-    for d, a, b in spans:
-        loan, t = {}, np.arange(a, b)
-        for limb, seen in share.items():
-            if seen[d] < 0.35 and seen[a:b].max() - seen[d] > 0.2:
-                offers = []
-                for e in drawings:
-                    if seen[e] >= 0.6:
-                        c = difference(f, np.full(len(t), e), t)
-                        offers.append((float((c[limb] + 0.3 * c["facing"]).mean()), e))
-                if offers:
-                    loan[limb] = min(offers)[1]
-        loans.append(loan)
-    return loans
+    n = len(cost)
+    for t in add:
+        if not 0 <= integer(t) < n:
+            raise ValueError(f"frame {t} is outside the {n} frames")
+    spans = [(sheet["drawings"][s["drawing"]]["frame"], s["from"], s["to"]) for s in sheet["spans"]]
+    again = reuse or len({d for d, _, _ in spans}) < len(spans) or any(not a <= d < b for d, a, b in spans)
+    hold = min(HOLD, *(b - a for _, a, b in spans)) if hold is None else integer(hold, 1)
+    frames = sorted({d for d, _, _ in spans if d < n} | set(add))
+    if not again:
+        return choose(cost, count=len(frames), required=frames, hold=hold)
+    now = joined(assign(cost, frames, sorted(set(add)), hold)[0])
+    for t in add:
+        if not any(d == t and a <= t < b for d, a, b in now):
+            raise ValueError(explain(cost, sorted(set(add)), hold, None, None))
+    return now
 
 
 def performance(doc, actor_id=None, tracks=None):
@@ -173,7 +228,8 @@ def performance(doc, actor_id=None, tracks=None):
         # Cloth does not move the joints, so they can be solved without a simulation.
         floor = actor.get("physics", {}).get("clearance")
         strict = not actor.get("allow_miss", False)
-        rows = controls(actor["keys"], integer(doc["frames"], 1))
+        # With a dynamics block these are the corrected poses, the ones that the film shows.
+        rows = perform(actor, integer(doc["frames"], 1), integer(doc.get("fps", 60), 1))[0]
         seq = [pose(q, actor.get("scale", 1), strict, floor)[0] for q in rows]
         return actor, {n: np.array([joints[n] for joints in seq]) for n in JOINTS}
     with np.load(tracks, allow_pickle=False) as data:
@@ -181,116 +237,6 @@ def performance(doc, actor_id=None, tracks=None):
         if absent:
             raise ValueError(f"{Path(tracks).name} has no track {name}.{absent[0]}")
         return actor, {n: data[f"{name}.{n}"] for n in JOINTS}
-
-
-def key_color(actor):
-    """The flat background furthest from every colour on the figure."""
-    used = [actor.get("color", "#83a7be"), actor.get("trim", "#ffd482"), "#354e64", "#0a121e"]
-    used.append(actor.get("hair_color", "#e9ecff"))
-    rgb = np.array([ImageColor.getrgb(c)[:3] for c in used], float)
-    return max(KEYS.values(), key=lambda k: np.linalg.norm(rgb - ImageColor.getrgb(k), axis=1).min())
-
-
-def describe(z, limbs_seen, facing):
-    """Plain words about a pose for the prompt."""
-    side = "left" if z["shoulder_l"] > z["shoulder_r"] else "right"
-    x, toward = facing[0], facing[2]
-    view = "to the right" if x > 0 else "to the left"
-    if abs(toward) > 0.8:
-        view = "towards the viewer" if toward > 0 else "away from the viewer"
-    elif abs(toward) > 0.35:
-        view += ", turned partly " + ("towards the viewer" if toward > 0 else "away from the viewer")
-    lines = [f"The character faces {view}. The character's {side} side is nearer to the viewer."]
-    for limb, seen in limbs_seen.items():
-        part, s = limb.split("_")
-        if seen < 0.35:
-            word = "left" if s == "l" else "right"
-            lines.append(f"The {word} {part} is mostly hidden behind the body, as in the reference.")
-    return " ".join(lines)
-
-
-def write_sheet(doc, folder, spans, actor, tracks, size=1024, character="the character"):
-    """Write reference renders, prompts and poses.json. Returns the sheet as a dict."""
-    from nb3_stage import draw, project
-
-    scale, yaw = number(actor.get("scale", 1)), number(doc.get("camera_yaw", 12))
-    f = features(tracks, yaw)
-    frames = sorted({d for d, _, _ in spans})
-    pad = 0.24 * scale
-    flat = {d: np.array([tracks[n][d] for n in JOINTS]) @ camera(yaw).T for d in frames}
-    extent = max(np.ptp(p[:, :2], axis=0).max() for p in flat.values()) + 2 * pad
-    ppm = size / extent
-    key = key_color(actor)
-    plain = {k: v for k, v in actor.items() if k not in ("pieces", "sword", "head")}
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    drawings = []
-    for k, d in enumerate(frames):
-        middle = (flat[d][:, :2].max(axis=0) + flat[d][:, :2].min(axis=0)) / 2 * [1, -1]
-        origin = size / 2 - middle * ppm
-        joints = {n: np.asarray(tracks[n][d], float) for n in JOINTS}
-        big = Image.new("RGB", (2 * size, 2 * size), key)
-        view = lambda p, origin=origin: project(p, 2 * origin, 2 * ppm, yaw)  # noqa: E731
-        draw(big, plain, (joints, [], None), view, 2 * ppm, None)
-        name = f"pose_{k:02d}_f{d:04d}"
-        save(big.resize((size, size), Image.Resampling.BOX), folder / f"{name}.png")
-        shown = dict(zip(SEGMENTS, f["shown"][d]))
-        seen = {limb: np.mean([shown[p] for p in parts]) for limb, parts in LIMBS.items()}
-        z = {n: float(p[2]) for n, p in zip(JOINTS, flat[d])}
-        gaze = (joints["gaze"] - joints["head"]) @ camera(yaw).T
-        words = (
-            "Two input images. The first image is a pose guide: a simple figure made of flat "
-            "shapes. The second image is the character design.\n\n"
-            f"Draw {character} from the second image in the pose of the first image, as one 2D "
-            "animation frame, 1:1 square. Match the guide closely: head, shoulders, elbows, hands, "
-            "hips, knees and feet sit at the same places in the frame, at the same size. "
-            f"{describe(z, seen, gaze / np.linalg.norm(gaze))} Hands are closed and empty. No "
-            "weapon, cape, scarf or long loose hair, those are added later.\n\n"
-            "Keep the face, hair, clothes, colours, line weight and shading exactly as in the second "
-            "image. Nothing of the guide's colours or shapes remains. Plain flat "
-            f"{key} background. No shadow, floor, text or border. The whole body is inside the "
-            "frame.\n"
-        )
-        (folder / f"{name}.txt").write_text(words, encoding="utf8")
-        guide = {n: np.round(project(joints[n], origin, ppm, yaw), 2).tolist() for n in JOINTS}
-        drawings.append(
-            {
-                "frame": d,
-                "reference": f"{name}.png",
-                "drawing": f"drawn/{name}.png",
-                "size": [size, size],
-                "pixels_per_metre": round(ppm * scale, 4),
-                "marks": guide,
-                "reference_marks": dict(guide),
-                "joints": {n: np.round(joints[n], 6).tolist() for n in JOINTS},
-            }
-        )
-    place = {d: k for k, d in enumerate(frames)}
-    sheet = {
-        "version": 1,
-        "actor": actor["id"],
-        "frames": len(tracks["pelvis"]),
-        "camera_yaw": yaw,
-        "scale": scale,
-        "key": key,
-        "pixels_per_metre": round(ppm * scale, 4),
-        "drawings": drawings,
-        "spans": [
-            {"drawing": place[d], "from": a, "to": b, "borrow": {m: place[e] for m, e in loan.items()}}
-            for (d, a, b), loan in zip(spans, lend(f, spans))
-        ],
-    }
-    text = json.dumps(sheet, indent=1) + "\n"
-    temporary = folder / "poses.json.tmp"
-    temporary.write_text(text, encoding="utf8")
-    os.replace(temporary, folder / "poses.json")
-    return sheet
-
-
-def save(image, path):
-    temporary = path.with_suffix(".tmp")
-    image.save(temporary, format="PNG")
-    os.replace(temporary, path)
 
 
 def add_parser(subparsers):
@@ -303,11 +249,15 @@ def add_parser(subparsers):
     group.add_argument("--count", type=int, help="Number of drawings")
     group.add_argument("--tolerance", type=float, help="Fewest drawings within this cost (default 10)")
     p.add_argument("--require", type=int, nargs="*", default=[], help="Frames that must be drawn")
-    p.add_argument("--hold", type=int, default=4, help="Shortest time on one drawing, in frames")
+    p.add_argument("--hold", type=int, help=f"Shortest time on one drawing, in frames (default {HOLD})")
     p.add_argument("--reuse", action="store_true", help="Let recurring poses share a drawing")
-    p.add_argument("--size", type=int, default=1024, help="Reference image size in pixels")
-    p.add_argument("--character", default="the character", help="Words for the character")
-    p.add_argument("--redo", action="store_true", help="Replace a sheet that already exists")
+    p.add_argument("--size", type=int, help="Reference image size in pixels (default 1024)")
+    p.add_argument("--character", help="Words for the character in the prompts")
+    more = p.add_mutually_exclusive_group()
+    more.add_argument("--add", type=int, nargs="*", metavar="FRAME",
+                      help="Add these frames to the sheet and keep its drawings and marks")
+    more.add_argument("--redo", action="store_true",
+                      help="Choose again. Finished drawings of unchanged poses stay in the sheet")
     p.set_defaults(func=command)
     return p
 
@@ -315,25 +265,72 @@ def add_parser(subparsers):
 def command(args):
     try:
         target = args.output / "poses.json"
-        if target.exists() and not args.redo:
-            raise ValueError(f"{target} exists and may hold corrected marks, use --redo to replace it")
+        separate({"-o": target}, {"the scene": args.plan, "the tracks": args.tracks})
+        above = args.output.resolve().parent
+        if any(same((above / i["drawing"]).parent, args.output) for i in neighbour(above)):
+            raise ValueError(f"{args.output} holds the finished drawings of {above / 'poses.json'}")
+        old = read_sheet(args.output)
+        if args.add is not None and old is None:
+            raise ValueError(f"there is no pose sheet in {args.output} to add frames to")
+        if args.add is not None and (args.count, args.tolerance, args.require) != (None, None, []):
+            raise ValueError("--add cannot be combined with --count, --tolerance or --require")
+        if old and args.add is None and not args.redo:
+            raise ValueError(
+                f"{target} exists. Use --add FRAME to add drawings, or --redo to choose again. "
+                "Both keep finished drawings and corrected marks"
+            )
+        if args.size is not None:
+            integer(args.size, 256)
         doc = json.loads(args.plan.read_text(encoding="utf8"))
-        actor, tracks = performance(doc, args.actor, args.tracks)
-        cost = cost_matrix(features(tracks, number(doc.get("camera_yaw", 12))))
-        limit = 10.0 if args.count is None and args.tolerance is None else args.tolerance
-        spans = choose(cost, args.count, limit, args.require, args.hold, args.reuse)
-        integer(args.size, 256)
-        sheet = write_sheet(doc, args.output, spans, actor, tracks, args.size, args.character)
+        yaw = number(doc.get("camera_yaw", 12))
+        actor, tracks = performance(doc, args.actor or (old or {}).get("actor"), args.tracks)
+        cost = cost_matrix(features(tracks, yaw))
+        if args.add is not None:
+            spans = extend(cost, old, args.add, args.hold, args.reuse)
+        else:
+            limit = TOLERANCE if args.count is None and args.tolerance is None else args.tolerance
+            hold = HOLD if args.hold is None else args.hold
+            spans = choose(cost, args.count, limit, args.require, hold, args.reuse)
+        changed = compare(old, actor, yaw, tracks)[1] if old else []
+        style = {"size": args.size, "character": args.character, "renew": args.redo}
+        sheet = write_sheet(doc, args.output, spans, actor, tracks, **style)
     except (ValueError, KeyError, TypeError, OSError) as err:
         raise SystemExit(f"Pose sheet error: {err}") from err
+    print("\n".join(outcome(sheet, spans, cost, args.output, changed)))
+
+
+def neighbour(folder):
+    """The drawings of a pose sheet in that folder, if there is one."""
+    try:
+        return (read_sheet(folder) or {"drawings": []})["drawings"]
+    except ValueError:
+        return []
+
+
+def outcome(sheet, spans, cost, folder, changed):
+    """What the sheet covers and what is left to draw, one line each."""
+    items, used = sheet["drawings"], set()
     for span, (d, a, b) in zip(sheet["spans"], spans):
         c = cost[d, a:b]
         line = f"frames {a:4d} to {b - 1:4d}: drawing {span['drawing']:2d} (frame {d}), "
         line += f"expected error mean {c.mean():.1f} worst {c.max():.1f}"
         if span["borrow"]:
             line += ", borrows " + ", ".join(f"{m} from {e}" for m, e in span["borrow"].items())
-        print(line)
-    print(f"{len(sheet['drawings'])} drawings to make, sheet in {target}")
+        used |= {span["drawing"], *span["borrow"].values()}
+        yield line
+    for item in changed:
+        if finished(folder, item):
+            where = "" if item["frame"] < sheet["frames"] else " (the scene is shorter now)"
+            yield f"frame {item['frame']}: the pose changed since {item['drawing']} was drawn{where}"
+    for k, item in enumerate(items):
+        if k not in used:
+            t = item["frame"]
+            yield f"drawing {k} (frame {t}) is finished but not used, --add {t} uses it"
+    make = [item for item in items if not finished(folder, item)]
+    for item in make:
+        yield f"to draw: {item['drawing']} from {item['reference']}"
+    done = len(items) - len(make)
+    yield f"{len(make)} drawings to make, {done} finished, sheet in {Path(folder) / 'poses.json'}"
 
 
 if __name__ == "__main__":

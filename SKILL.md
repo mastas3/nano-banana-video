@@ -42,7 +42,7 @@ Anything beyond one continuous take is a **film file**: a list of shots, each po
 | Find shots where a character changed | `drift`. It cannot judge faces, so check those by eye | `references/drift.md` |
 
 1. Block the film with plain figures and approve timing and framing before you generate any art.
-2. Generate the character sheet, approve it, then the pose drawings. Run `drift` on the drawings before they enter the film.
+2. Generate the character sheet, approve it, then the pose drawings. Run `drift` on the drawings before they enter the film. When a render asks for another drawing, add that frame with `poses --add`.
 3. Render, look at every cut and every contact at full size, change one shot, render again.
 
 For full-body motion, read **`references/body.md`**. Start with `examples/body.json` and set the contact poses in world space. Use the `body` command directly with this scene format. Use separate locks, a scarf and coat panels as needed. Check reach, strain and intersections. Bake each continuous shot in order before rendering multiple angles.

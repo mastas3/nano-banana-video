@@ -355,7 +355,7 @@ class MovesTest(unittest.TestCase):
             movie = Path(folder) / "movie.mp4"
             subprocess.run([sys.executable, str(ROOT / "scripts/nb3_video.py"), "body", str(plan), "-o", str(movie)], check=True, capture_output=True)
             self.assertGreater(movie.stat().st_size, 0)
-            for bad, words in ((["expand", source, "-o", source], "distinct"), (["expand"], "source"), (["extract", plan, "-o", clip], "--actor")):
+            for bad, words in ((["expand", source, "-o", source], "choose another name"), (["expand"], "source"), (["extract", plan, "-o", clip], "--actor")):
                 with self.assertRaisesRegex(SystemExit, words):
                     run(*bad)
 

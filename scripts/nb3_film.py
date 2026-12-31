@@ -9,8 +9,9 @@ import sys
 from pathlib import Path
 
 import nb3_stage
-from nb3_cache import Cache, changes, same_file
+from nb3_cache import Cache, changes
 from nb3_crew import run
+from nb3_outputs import same
 from nb3_reel import join
 from nb3_shotlist import PLAN_ERRORS, plain, read_film
 
@@ -96,12 +97,28 @@ def draw_missing(film, chosen, cache, room, workers, say):
     return len(baking), len(todo)
 
 
+def check_drawings(shots):
+    """Name every broken drawing at once, before anything is drawn."""
+    sheets = {(s.base / a["drawings"]).resolve() for s in shots if s.kind == "body"
+              for a in s.plan["actors"] if a.get("drawings")}
+    if sheets:
+        from nb3_drawn import load_drawings
+
+        for sheet in sorted(sheets):
+            load_drawings(sheet, 100).check()
+
+
 def wanted(shot, store):
     """One line for each actor whose drawings do not fit some frames of a finished shot."""
     asks = {}
     for *_, key in shot.parts:
         for name, rows in store.look(key)[2].get("asks", {}).items():
-            asks.setdefault(name, []).extend(rows)
+            known = asks.setdefault(name, [])
+            for row in rows:  # One run of frames may cross from one part into the next.
+                if known and row["from"] == known[-1]["to"] + 1 and row["drawing"] == known[-1]["drawing"]:
+                    known[-1] = {**known[-1], "to": row["to"]}
+                else:
+                    known.append(row)
     for name, rows in asks.items():
         spans = ", ".join(f"{r['from']}-{r['to']}" for r in rows[:4]) + (", ..." if len(rows) > 4 else "")
         yield f"{shot.id}: {name} needs another drawing on plan frames {spans} ({rows[0]['ask']})"
@@ -122,10 +139,11 @@ def render(plan, output=None, *, only=None, workers=WORKERS, cache=None, say=lam
     store = Cache(cache or film.path.parent / ".film-cache")
     if output is not None:
         output = Path(output).resolve()
-        if any(same_file(output, f) for f in film.inputs) or any(same_file(store.root, p) for p in output.parents):
+        if any(same(output, f) for f in film.inputs) or any(same(store.root, p) for p in output.parents):
             raise ValueError(f"{output.name} is an input or inside the cache, choose another output")
         if output.is_dir():
             raise ValueError(f"{output} is a folder, give the output a file name")
+    check_drawings([s for s in chosen if any(store.look(key)[0] != "ready" for *_, key in s.parts)])
     past = store.remember(film.path)
     keys = {k for s in film.shots for k in [s.tracks, *(key for *_, key in s.parts)] if k}
     # From here on --clean leaves these parts alone, even if this run is stopped.

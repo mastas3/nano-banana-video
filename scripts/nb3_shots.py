@@ -273,8 +273,7 @@ def draw(job, memo):
         from nb3_drawn import summary
 
         asks = {name: summary(rows)["asks"] for name, rows in bent.items()}
-        meta["asks"] = {name: [{**a, "from": a["from"] + job["start"], "to": a["to"] + job["start"]} for a in found]
-                        for name, found in asks.items() if found}
+        meta["asks"] = {name: found for name, found in asks.items() if found}
     return meta
 
 

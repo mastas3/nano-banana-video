@@ -24,12 +24,6 @@ def digest(value):
     return hashlib.sha256(text.encode("utf8")).hexdigest()
 
 
-def same_file(a, b):
-    """Whether two paths lead to one file, also by a link or on a disk that ignores case."""
-    a, b = Path(a), Path(b)
-    return a.resolve() == b.resolve() or (a.exists() and b.exists() and os.path.samefile(a, b))
-
-
 def stamp(path):
     info = os.stat(path)
     return info.st_size, info.st_mtime_ns
